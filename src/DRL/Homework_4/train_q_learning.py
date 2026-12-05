@@ -52,39 +52,48 @@ def prefill(env, RB, prefill_steps):
 
 #do this as a tensflow graph beec probabaly faster
 @tf.function
-def train_step(model, adam, DS,gamma):
-    #dataset iterator
-    O1, A, R, O2, D = next(DS)
+def train_step(model, target_model, adam, DS,gamma,tau,n_step):
+    #dataset iterator, use indices and weights additionly bec we need to update priorities and correct sampling
+    O1, A, R, O2, D , indices, weights= next(DS)
 
     #calc gradient of loss for weights
     with tf.GradientTape() as tape:
         #all action of S
         Q1 = model(O1)
         #all action of S t+1 (obv. for q learning important)
-        Q2 = model(O2)
+        Q2 = target_model(O2)
         #get q values of S
         Q = tf.gather(Q1, A, axis=1, batch_dims=1)
-        #get max Q value from S t+1
-        Q_max = tf.reduce_max(Q2, axis=1)
-        #target value, we need 1-D bec of episode end
-        y = R + (1 - D) * gamma * Q_max
-        #bec we model it and want Q to diverge to y  we have to stop the gradient
+       
+        #this is DDQN, i wnated to do double q leanring, but with polyak averaging i had to do this 
+        #select the best action with online network
+        best_action = tf.argmax(model(O2), axis=1)
+        #evaluate best action with target netowrk
+        Q_next = tf.gather(Q2, best_action, axis=1, batch_dims=1)
+
+        #target value, we need 1-D bec of episode end. And we doing multi step leanring. thats why we habe gamma ** n_step
+        y = R + (1 - D) * gamma**n_step * Q_next
+        #bec we model it and want Q to converge to y  we have to stop the gradient
         y = tf.stop_gradient(y)
 
-        #calc loss
-        loss = tf.reduce_mean(tf.square(y - Q))
+        #calc loss with error and weights 
+        td_errors = y - Q
+        loss = tf.reduce_mean(weights * tf.square(td_errors))
     #get gradient of loss
     gradients = tape.gradient(loss, model.trainable_weights)
     #and apply them
     adam.apply_gradients(zip(gradients, model.trainable_weights))
+    #update target network
+    polyak_update(model, target_model, tau)
 
-    return loss
+    #return also indices and td errors so we can update the replay buffer ion train
+    return loss, indices, td_errors
 
-def train(env, model, RB, adam, max_steps, batch_size, epsilon,
-          epsilon_decay, epsilon_min, train_interval, gamma):
+def train(env, model, target_model, RB, adam, max_steps, batch_size, epsilon,
+          epsilon_decay, epsilon_min, train_interval, gamma,tau,n_step, omega, beta, priority_epsilon):
 
-    #dataset iterator
-    DS = RB.as_dataset(batch_size)
+    #dataset iterator with aditonly multi step and prioritizing
+    DS = RB.as_dataset(batch_size,n_step,gamma,omega,beta)
 
     #we want to see how it gets better so save returns
     episode_return = 0
@@ -122,8 +131,17 @@ def train(env, model, RB, adam, max_steps, batch_size, epsilon,
 
         #finally actually train :D
         if step % train_interval == 0:
-            loss = train_step(model, adam, DS,gamma)
+            
+            loss, indices, td_errors = train_step(
+                model, target_model, adam, DS, gamma, tau, n_step
+            )
 
+            #update prio in replay buffer
+            RB.update_priorities(
+                indices.numpy(),
+                td_errors.numpy(),
+                priority_epsilon
+            )
         #update epsilon bec we start at 1
         epsilon = max(epsilon * epsilon_decay, epsilon_min)
 
@@ -144,6 +162,11 @@ def exp_smoothing(returns, beta=0.9):
 
     return smoothed_returns
 
+def polyak_update(model,target_model, tau):
+    for weight, target_weight in zip(model.weights,target_model.weights):
+        #have to use assign nec we needthe change the weight. and it works better with tensorflow graph calc
+        #in the script was set_weights and get_weights but i wanted to optimize for the @tf.function 
+        target_weight.assign(tau*weight + (1-tau)*target_weight)
 
 if __name__ == "__main__":
 
@@ -165,13 +188,21 @@ if __name__ == "__main__":
     #trianing steps
     max_steps = 100000
     #max_steps = 1000 #testing purpose
-    #i thought about doing this forepisodes but here it makes sense bec the lander could crash after 80 steps and then this would be favoured 
 
     #when shall be trained
     train_interval = 4
 
     #for polyak
-    tau =0.001
+    tau =0.01
+
+    #for multi step we add the paramter for how many rewards are calc together
+    n_step = 2
+
+    #prioritized experience replay, was 0.6, weight of td error
+    omega=0.0
+    #should probalby increase the beta over time , its the correction variable
+    beta =0.4
+    priority_epsilon = 1e-6
 
 
     #make environment 
@@ -191,6 +222,8 @@ if __name__ == "__main__":
     target_model(tf.zeros((1, obs_dim)))
     #make both weihgts same
     target_model.set_weights(model.get_weights())
+    #trainable flase to stop backpropagation but assign still works (just for savety)
+    target_model.trainable = False
     #make Replaybuffer
     RB = ReplayBuffer(buffer_capacity, obs_dim)
     #make optrimizer
@@ -202,17 +235,18 @@ if __name__ == "__main__":
     #activate the recording
     env = RecordVideo(
         env,
-        video_folder="lunar_lander_videos",
+        video_folder="lunar_lander_videos_rainbow",
         name_prefix="training",
         episode_trigger=lambda x: x % 50 == 0)
 
     #train
     returns = train(
-        env, model, RB, adam,
+        env, model, target_model, RB, adam,
         max_steps, batch_size,
         epsilon, epsilon_decay, epsilon_min,
         train_interval,
-        gamma
+        gamma, tau, n_step,
+        omega, beta, priority_epsilon
     )
 
     #stop
@@ -223,9 +257,9 @@ if __name__ == "__main__":
 
     plt.xlabel("Episode")
     plt.ylabel("Return")
-    plt.title("DQN Training")
+    plt.title("DQN Polyak Double Q Duelling Network Training")
     plt.legend()
     #save
-    plt.savefig(path / "DQN_Training.png", dpi=300, bbox_inches="tight")
+    plt.savefig(path / "DQN_Rainbow_Training.png", dpi=300, bbox_inches="tight")
     plt.show()
     plt.close()
