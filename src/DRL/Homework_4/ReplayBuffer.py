@@ -54,7 +54,7 @@ class ReplayBuffer:
             indices = (valid_indices + k) % self.capacity
             valid_indices = valid_indices[~self.terminal[indices]]
 
-        # gather probabilities and sukm 
+        # gather probabilities and sum 
         priorities = self.priorities[valid_indices]
         probabilities = priorities**omega
         probabilities /= np.sum(probabilities)

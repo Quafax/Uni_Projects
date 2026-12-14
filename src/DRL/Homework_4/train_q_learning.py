@@ -235,7 +235,7 @@ if __name__ == "__main__":
     #activate the recording
     env = RecordVideo(
         env,
-        video_folder="lunar_lander_videos_rainbow",
+        video_folder="/mnt/c/Users/Admin/Documents/Github/Uni_Projects/lunar_lander/lunar_lander_videos_rainbow",
         name_prefix="training",
         episode_trigger=lambda x: x % 50 == 0)
 
