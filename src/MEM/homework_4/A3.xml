@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<experiments>
+  <experiment name="A3" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true" timeLimit="0">
+    <setup>setup</setup>
+    <go>go</go>
+    <metrics>
+      <metric>year</metric>
+      <metric>doy</metric>
+      <metric>bees.nesting.today</metric>
+      <metric>count turtles with [life.stage = &quot;egg&quot; or life.stage = &quot;larva&quot; or life.stage = &quot;cocoon&quot;]</metric>
+      <metric>f.emerged.yr</metric>
+      <metric>deaths.exp.ad</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="Effects">
+        <value value="true"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="GUTS">
+        <value value="&quot;GUTS-IT&quot;"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="Density.dep">
+        <value value="true"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="Num.repeat.yr">
+        <value value="5"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="input.floral">
+        <value value="&quot;Floral_optimal_control.csv&quot;"></value>
+        <value value="&quot;Floral_optimal_exposure.csv&quot;"></value>
+        <value value="&quot;Floral_limited_control.csv&quot;"></value>
+        <value value="&quot;Floral_limited_exposure.csv&quot;"></value>
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="RndSeed">
+        <value value="1"></value>
+        <value value="2"></value>
+        <value value="3"></value>
+        <value value="4"></value>
+        <value value="5"></value>
+        <value value="6"></value>
+        <value value="7"></value>
+        <value value="8"></value>
+        <value value="9"></value>
+        <value value="10"></value>
+        <value value="11"></value>
+        <value value="12"></value>
+        <value value="13"></value>
+        <value value="14"></value>
+        <value value="15"></value>
+        <value value="16"></value>
+        <value value="17"></value>
+        <value value="18"></value>
+        <value value="19"></value>
+        <value value="20"></value>
+      </enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>

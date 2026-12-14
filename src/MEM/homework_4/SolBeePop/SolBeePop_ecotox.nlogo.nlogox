@@ -1,0 +1,2707 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model version="NetLogo 7.0.3" snapToGrid="false">
+  <code><![CDATA[__includes ["BeeGUTS.nls"]
+
+extensions [ csv ]
+
+globals [
+  list.input.files ; list of file names from file 'List.input.floral'
+  list.DD.thresh   ; list of thresholds for density dependence (DD.thresh) for each simulated year (from file 'List.input.floral')
+  list.DD.max.cells    ; list of maximum cell space for density dependence (DD.max.cells) for each simulated year (from file 'List.input.floral')
+  doy              ; day of year
+  year             ; simulated year
+  sim.yrs          ; total years simulated (defined by number of columns in the input.Q.floral file)
+  f.list           ; list of daily values defining the floral resource site (from input file)
+  prop.forag.day   ; proportion of each day with foraging conditions (weather)
+  Q.crop           ; daily quality of crop (potentially treated) floral resource site
+  Q.nat            ; daily quality of off-crop (semi-natural, not treated) floral resource site
+  crop.forag       ; daily proportion of foraging on crop (reaminder of foraging occurs on non-crop)
+  DD.thresh        ; year-specific threshold for onset of density-dependent cell production rate
+  DD.max.cells     ; year-specific maximum of total cells available in density-dependent simulations
+  bees.emerged.yr  ; emerged bees (females and males) in a simulated year
+  f.emerged.yr     ; emerged females in a simulated year
+  m.emerged.yr     ; emerged males in a simulated year
+  f.postemergent.today ; daily number of post-emergent females
+  bees.nesting     ; total number of female bees that reached nesting stage in a simulated year
+  bees.nesting.today   ; daily number of female bees in nesting stage
+  sum.cells.today  ; daily total number of cells built
+  sum.f.cells.today    ; daily total number of cells with female offspring
+  sum.m.cells.today    ; daily total number of cells with male offspring
+  sum.cells        ; total number of cells built; reset to 0 at the beginning of the year
+  sum.f.cells      ; total number of cells with female offspring; reset to 0 at the beginning of the year
+  sum.m.cells      ; total number of cells with male offspring; reset to 0 at the beginning of the year
+  mean.cells.today ; daily mean number of cells built per nesting female
+  mean.f.cells.today   ; daily mean number of cells with female offspring per nesting female
+  mean.m.cells.today   ; daily mean number of cells with male offspring per nesting female
+  mean.cells       ; mean number of cells built per nesting female to date; reset to 0 at the beginning of the year
+  mean.f.cells     ; mean number of cells with female offspring per nesting female to date; reset to 0 at the beginning of the year
+  mean.m.cells     ; mean number of cells with male offspring per nesting female to date; reset to 0 at the beginning of the year
+  prov.crop.today  ; daily provision collected from crop
+  prov.nat.today   ; daily provision collected from non-crop, note that the two added result in value of 1 or less
+; *** Exposure Effect Module ***
+  conc.nectar      ; ug/g; daily concentration of a.i. in nectar (from file)
+  conc.pollen      ; ug/g; daily concentration of a.i. in pollen (from file)
+  conc.spray       ; ug/g; daily concentration of a.i. in direct spray (from file)
+  conc.mat         ; ug/g; daily concentration of a.i. in soil for cell partitions or nest matrix (from file)
+  conc.leaf        ; ug/cm2; daily concentration of a.i. on the surface of leaves used for nest lining (from file)
+  ThreshList_IT    ; list of thresholds for GUTS-IT: log logistic distribution of individual thresholds; each new individuals chooses a threshold from this list
+  deaths.exp.in    ; yearly cumulative number of deaths at time of emergence due to exposure
+  deaths.exp.ad.today  ; daily number of adult (emerged and nesting) deaths due to exposure
+  deaths.exp.ad    ; total number of adult (emerged and nesting) deaths due to exposure to date
+  sum.exposure.in  ; sum of in-nest exposures of all bees emerging today ; for testing
+  cnt.em           ; counter of bees reaching transition to emergence (includes bees that die at time of emergence) ; for testing
+  exposure.in      ; ug/g; average residue concentration in in-nest life stages ; for testing
+  C.effective.today    ; ng/bee; average effective concentration at the start of the day across adult females ; for testing
+; ***
+]
+
+turtles-own [
+  nest.strategy    ; nesting strategy (below, above, leafcutting) according to species
+  sex              ; sex of bee (female, male)
+  life.stage       ; life stage of the bee (egg, larva, cocoon, emerged, nesting)
+                   ;    cocoon summarizes all in-nest stages from pre-pupa to pre-emergent adult
+  hatch.year       ; year when the bee agent was created (egg laid); for univoltine life cycles,
+                   ;    this is used to make sure the bee does not emerge in the same year
+  total.age        ; age since laid as egg (days); included for testing
+  age.stage        ; age in current life stage (days)
+  emerge.doy       ; day of year of emergence
+  mort.prob        ; daily probability of death
+  cell.prod        ; daily production rate of cells (nesting females only)
+  f.cells.today    ; number of cells with female offspring compelted each day
+  m.cells.today    ; number of cells with male offspring compelted each day
+  f.cell.cnt       ; total number of cells with female offspring built
+  m.cell.cnt       ; total number of cells with male offspring built
+  prov.today       ; relative provision collected today (calculated from input)
+  sex.ratio        ; daily ratio of female cells produced (number of female cells / number of all cells)
+  prov.size        ; relative provision size (proportion of maximum size for female offspring)
+  nest.y.cor       ; for interface only: y-coordinate of nest in 'world' (all cells produced by one female shown in one 'nest')
+; *** Exposure Effect Module ***
+  c.provision      ; ug/g; residue concentration in food provision
+  c.nest.soil      ; ug/g; residue in cell partition (cavity-nesting bees, e.g., Osmia) or soil nest matrix (soil-nesting bees) at time of brood cell completion
+  c.nest.leaf      ; ug/cm2; residue on leaves lining the brood cell (in leaf-cutting bees, i.e., Megachile)
+  d.since.spray    ; d; number of days since the last direct spray occurred
+  t.effects_IT     ; ng/bee; individual threshold for survival (GUTS-IT)
+  C.stomach        ; ng/bee; pesticide concentration in stomach content (for consumption; excludes nectar and pollen for brood provisioning)
+  C.direct.spray   ; ng/bee; exposure of adult bee direct spray
+  C.contact.mat    ; ng/bee; exposure of adult bee from contact with exposed nesting material or matrix
+  C.effective      ; ng/bee; effective (external) concentration, combination of oral and contact exposure
+  C.effective.ini  ; ng/bee; effective concentration at the start of the simulated day ; for testing
+  C_i              ; ng/bee; internal concentration (GUTS)
+; ***
+]
+
+to setup
+  clear-all
+  reset-ticks
+
+  ; setting random number seed for the simulation
+  random-seed RndSeed
+
+  ; reading input file (floarl input scenario)
+  ifelse (MultiYearInput = TRUE) ; input with scenarios for multiple years (list of files)
+  [
+    if (file-exists? List.input.floral = FALSE) [
+      user-message "Warning: List of floral input files does not exist in the current directory!"
+      print "setup: Warning: List of floral input files does not exist in the current directory!"
+      stop
+    ]
+    set list.input.files []
+    set list.DD.thresh []
+    set list.DD.max.cells []
+    let input.file csv:from-file List.input.floral ; reading input file
+    set sim.yrs (length input.file) - 1 ; note that the csv input contains columns headers (not read in the following)
+;    type "setup: reading input file, sim.yrs: " print sim.yrs ; for testing
+;    type "setup: reading input file, content: " print input.file ; for testing
+    let cnt 1
+    repeat sim.yrs [ ; read in all floral input file names and DD parameters into separate lists
+      let f.tmp item cnt input.file
+      set list.input.files lput (item 0 f.tmp) list.input.files    ; floral input scenarios (yearly time series)
+      set list.DD.thresh lput (item 1 f.tmp) list.DD.thresh        ; DD.thresh for each simulated year
+      set list.DD.max.cells lput (item 2 f.tmp) list.DD.max.cells  ; DD.max.cells for each simulated year
+      set cnt cnt + 1
+    ]
+;    type "setup: reading input file, file list: " print list.input.files ; for testing
+;    type "setup: reading input file, DD.thres list: " print list.DD.thresh ; for testing
+;    type "setup: reading input file, DD.max.cells list: " print list.DD.max.cells ; for testing
+    let file.num 0
+    repeat length list.input.files
+    [
+      if (file-exists? (item file.num list.input.files) = FALSE)
+      [
+        type "Floral input file number " type file.num type ", " type item file.num list.input.files print ", does not exist in the current directory."
+        user-message "Warning: Floral input file does not exist in the current directory!"
+        stop
+      ]
+      set file.num file.num + 1
+    ]
+    ; reading first input file
+    set f.list csv:from-file (item 0 list.input.files)
+;    type "setup: first floral file: " print item 0 list.input.files ; for testing
+    ; check if file length is correct (expecting a list of 366 item: header and one row for each day of the year)
+    if (length f.list != 366) [
+      user-message "Warning: Floral input file has the wrong length (expects 365 entries in each column)!"
+      print "setup: Warning: Floral input file has the wrong length (expects 365 entries in each column)!"
+      stop
+    ]
+    ; set DD parameters for first simulated year
+    set DD.thresh item 0 list.DD.thresh
+    set DD.max.cells item 0 list.DD.max.cells
+;    type "setup: multi-year input; for first year: DD.thresh: " type DD.thresh type ", DD.max.cells: " print DD.max.cells ; for testing
+  ] [ ; input for a single year scenario only (scenario is repeated in each simulated year)
+    set sim.yrs Num.repeat.yr
+    ; check the existance of the input file
+    if (file-exists? input.floral = FALSE) [
+      user-message "Warning: Floral input file does not exist in the current directory!"
+      print "setup: Warning: Floral input file does not exist in the current directory!"
+      stop
+    ]
+    ; read input file to list of lists
+    set f.list csv:from-file input.floral
+    ; check if file length is correct (expecting a list with 366 items: header and one row for each day of the year)
+    if (length f.list != 366) [
+      user-message "Warning: Floral input file has the wrong length (expects 365 entries in each column)!"
+      print "setup: Warning: Floral input file has the wrong length (expects 365 entries in each column)!"
+      stop
+    ]
+    ; the input file determines the number of years simulated (first column is the day of year, all following columns define
+    ;  the daily quality of the floral resources for each simulated year)
+    set DD.thresh DD.thresh.s ; from interface
+    set DD.max.cells DD.max.cells.s ; from interface
+  ]
+
+  ; bee agents set their emergence date within the range identified on the interface:
+  if ((day.emerge.f + var.emerge.f) > latest.emerge OR (day.emerge.m + var.emerge.m) > latest.emerge) [
+      user-message "Warning: emergence of individual bee can occur after 'latest.emerge': these agents set to die."
+      print "setup: Warning: emergence of individual bee can occur after 'latest.emerge': these agents set to die."
+  ]
+
+  ; counter of total number of bees emerged in a simulted year
+  set bees.emerged.yr 0
+  set f.emerged.yr 0
+  set m.emerged.yr 0
+  set f.postemergent.today 0
+  ; counter of total number of female bees reaching nesting stage in a simulated year
+  set bees.nesting 0
+  ; counter of daily number of nesting females
+  set bees.nesting.today 0
+
+  ; *** Exposure Effect Module ***
+  ; exposure concentrations from floral resource patch set to 0 initially (daily concentrations read from file)
+  set conc.nectar 0
+  set conc.pollen 0
+  set conc.spray 0
+  set conc.mat 0
+  set conc.leaf 0
+  set sum.exposure.in 0  ; for testing
+  set cnt.em 0  ; for testing
+  set exposure.in 0  ; for testing'
+  if Effects = TRUE [
+    if GUTS = "NoEffect" [ print "Setting to no effects on adult bees (no GUTS applied) - model setting for testing effects on in-nest life stages only." ]
+    if GUTS = "GUTS-IT" [ with-local-randomness [ set ThreshList_IT GUTS_IT_tresholds ] ]
+  ]
+  ; ***
+
+  ; set the day of year that corresponds to the defined start of the simulation
+  set doy Start.day
+  tick-advance doy - 1
+  ifelse (Start.day = 1)
+  [ set year 0 ] ; if the simulation starts on 1 January (doy = 1), the year is increased to year = 1 on the first day of the simulations
+  [ set year 1 ] ; if the simulation starts later than 1 January (doy = 1), the year set here is the first simulated year
+
+  ; set up initial number of female bees
+  ; the life stage is determined by Initial.stage
+  create-turtles Initial.num.f [
+    ; set appearence on interface 'world'
+    set xcor random-xcor
+    set shape "bug"
+    set size 0.5
+
+    ; set nesting stratgy according to simulated species
+    set nest.strategy species.strategy
+    set sex "female"
+
+    ; initial stage and age set on interface: checking here whether the two inputs are aligned
+    set life.stage initial.stage
+    if life.stage = "cocoon" [
+      if initial.age > 365 [
+        type "Intial age " type "initial.age" print " of cocoons exceeds maximum age of cocoons (365 days)."
+        user-message "WARNING: invalid Initial.age of cocoons set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 0 ; assumption that bee was laid as egg in previous year
+      set age.stage initial.age ; cocoon age does not need to vary because emergence is tied to date (doy) rather than age
+      set total.age age.stage + dev.egg + dev.larva
+    ]
+    if life.stage = "emerged" [
+      if initial.age >= t.maturation [
+        type "Intial age " type "initial.age" type " of emerged bees exceeds time of " type t.maturation print " days to maturation."
+        user-message "WARNING: invalid Initial.age of emerged bees set."
+        stop
+      ]
+      set ycor 4
+      set hatch.year 0 ; assumption that bee was laid as egg in previous year
+      set age.stage random (initial.age + 1) ; setting of initial emerged age: random number between 0 and entered age + 1 because time in emerged life stage is short
+      set total.age age.stage + dev.egg + dev.larva + dev.cocoon
+    ]
+    if life.stage = "nesting" [
+      if initial.age > max.nesting.life [
+        type "Intial age " type "initial.age" type " of nesting bees exceeds maximum life span of " print max.nesting.life
+        user-message "WARNING: invalid Initial.age of nesting set."
+        stop
+      ]
+      set ycor 4
+      set hatch.year 0 ; assumption that bee was laid as egg in previous year
+      set age.stage round (random-normal initial.age var.emerge.f) ; setting range of ages with standard deviation corresponding to range of emergence dates
+      if age.stage < 0 [ set age.stage 0 ]
+      set total.age age.stage + dev.egg + dev.larva + dev.cocoon + t.maturation
+    ]
+    if life.stage = "egg" [
+      if initial.age > dev.egg [
+        type "Intial age " type "initial.age" type " of eggs exceeds egg development time of " print dev.egg
+        user-message "WARNING: invalid Initial.age of eggs set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 1 ; assumption that bee was laid as egg in starting year
+      set age.stage round (random-normal initial.age (dev.egg / 4)) ; setting range of ages with standard deviation corresponding to 1/4 of the total egg development time
+      if age.stage < 0 [ set age.stage 0 ]
+      set total.age age.stage
+    ]
+    if life.stage = "larva" [
+      if initial.age > dev.larva [
+        type "Intial age " type "initial.age" type " of larvae exceeds larval development time of " print dev.larva
+        user-message "WARNING: invalid Initial.age larvae set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 1 ; assumption that bee was laid as egg in starting year
+      set age.stage round (random-normal initial.age (dev.larva / 4)) ; setting range of ages with standard deviation corresponding to 1/4 of the total larval development time
+      if age.stage < 0 [ set age.stage 0 ]
+      set total.age age.stage + dev.egg
+    ]
+    set emerge.doy round (random-normal day.emerge.f var.emerge.f) ; note that the initial setting of the model assumes emergence during the time window of emergence of bees that overwintered,
+                                                                   ; not the second generation in a single season (applies only to multivoltine life cycles)
+    if (emerge.doy > latest.emerge) [
+      print "WARNING (setup): emerge date set after latest.emerge: bee (egg) died."
+      die
+    ]
+    set mort.prob 0
+    set cell.prod 0
+    set f.cells.today 0
+    set m.cells.today 0
+    set f.cell.cnt 0
+    set m.cell.cnt 0
+    set sex.ratio -1
+    set prov.size 1
+    set nest.y.cor 3
+    ; *** Exposure Effect Module ***
+    if Effects = TRUE [
+      if GUTS = "GUTS-IT" [
+        with-local-randomness [
+          let p round ((random-float 1) * 1000)
+          ifelse (p = 1000)
+          [ set t.effects_IT item 999 ThreshList_IT ]
+          [ set t.effects_IT item p ThreshList_IT ]
+;      type p type ", conc: " print guts_it_thresh ; for testing
+        ]
+      ]
+      set c.provision 0
+      set c.nest.soil 0
+      set c.nest.leaf 0
+      set C.effective 0
+      set C.effective.ini 0 ; unused in males ; for testing
+      set C_i 0
+    ]
+    ; ***
+  ]
+
+  ; set up initial number of male bees
+  ; the life stage is determined by Initial.stage
+  create-turtles Initial.num.m [
+    ; set appearence on interface 'world'
+    set xcor random-xcor
+    set shape "bug"
+    set size 0.3
+
+    ; set nesting stratgy according to simulated species
+    set nest.strategy species.strategy
+    set sex "male"
+
+    set life.stage initial.stage
+    if life.stage = "cocoon" [
+      if initial.age > 365 [
+        type "Intial age " type "initial.age" print " of cocoons exceeds maximum age of cocoons (365 days)."
+        user-message "WARNING: invalid Initial.age of cocoons set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 0 ; assumption that bee was laid as egg in previous year
+      set age.stage initial.age ; cocoon age does not need to vary because emergence is tied to date (doy) rather than age
+      set total.age age.stage + dev.egg + dev.larva
+    ]
+    if life.stage = "emerged" [
+      if initial.age >= m.life [
+        type "Intial age " type "initial.age" type " of emerged bees exceeds time of " type m.life print " male post-emergent life span."
+        user-message "WARNING: invalid Initial.age of emerged bees set."
+        stop
+      ]
+      set ycor 5
+      set hatch.year 0 ; assumption that bee was laid as egg in previous year
+      set age.stage random (initial.age + 1) ; setting of initial emerged age: random number between 0 and entered age + 1 because time in emerged life stage is short
+      set total.age age.stage + dev.egg + dev.larva + dev.cocoon
+    ]
+    if life.stage = "nesting" [
+        print "Males in the model die after life stage 'emerged': cannot create male bees in nesting stage."
+        user-message "WARNING: Cannot create male bees in nesting stage."
+        stop
+    ]
+    if life.stage = "egg" [
+      if initial.age > dev.egg [
+        type "Intial age " type "initial.age" type " of eggs exceeds egg development time of " print dev.egg
+        user-message "WARNING: invalid Initial.age of eggs set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 1 ; assumption that bee was laid as egg in starting year
+      set age.stage round (random-normal initial.age (dev.egg / 4)) ; setting range of ages with standard deviation corresponding to 1/4 of the total egg development time
+      if age.stage < 0 [ set age.stage 0 ]
+      set total.age age.stage
+    ]
+    if life.stage = "larva" [
+      if initial.age > dev.larva [
+        type "Intial age " type "initial.age" type " of larvae exceeds larval development time of " print dev.larva
+        user-message "WARNING: invalid Initial.age larvae set."
+        stop
+      ]
+      set ycor 3
+      set hatch.year 1 ; assumption that bee was laid as egg in starting year
+      set age.stage round (random-normal initial.age (dev.larva / 4)) ; setting range of ages with standard deviation corresponding to 1/4 of the total larval development time
+      if age.stage < 0 [ set age.stage 0 ]
+      set total.age age.stage + dev.egg
+    ]
+    set emerge.doy round (random-normal day.emerge.m var.emerge.m)
+    if (emerge.doy > latest.emerge) [
+      print "WARNING (setup): emerge date set after latest.emerge: bee (egg) died."
+      die
+    ]
+    set mort.prob 0
+    set cell.prod -1 ; unused in males
+    set f.cells.today -1 ; unused in males
+    set m.cells.today -1 ; unused in males
+    set f.cell.cnt -1 ; unused in males
+    set m.cell.cnt -1 ; unused in males
+    set sex.ratio -1 ; unused in males
+    set prov.size 1
+    set nest.y.cor 0 ; unused in males
+  ; *** Exposure Effect Module ***
+    if Effects = TRUE [
+      if GUTS = "GUTS-IT" [
+        with-local-randomness [
+          let p round ((random-float 1) * 1000)
+          ifelse (p = 1000)
+          [ set t.effects_IT item 999 ThreshList_IT ]
+          [ set t.effects_IT item p ThreshList_IT ]
+;      type p type ", conc: " print guts_it_thresh
+        ]
+      ]
+      set c.provision 0
+      set c.nest.soil 0
+      set c.nest.leaf 0
+;      set C.effective 0 ; unused in males
+      set C_i 0
+    ]
+    ; ***
+  ]
+
+  ;; summary model output variables
+  set sum.cells.today 0
+  set sum.f.cells.today 0
+  set sum.m.cells.today 0
+  set sum.cells 0
+  set sum.f.cells 0
+  set sum.m.cells 0
+  set mean.cells.today 0
+  set mean.f.cells.today 0
+  set mean.m.cells.today 0
+  set mean.cells 0
+  set mean.f.cells 0
+  set mean.m.cells 0
+  ; *** Exposure Effects Module
+  set deaths.exp.in 0
+  set deaths.exp.ad.today 0
+  set deaths.exp.ad 0
+  set C.effective.today 0 ; for testing
+  ; ***
+end
+
+; called in every time step (main control procedure)
+to go
+  ; doy = day of year or Julian day
+  set doy (ticks mod 365) + 1
+  ; reset daily production counts and means
+  set sum.cells.today 0
+  set sum.f.cells.today 0
+  set sum.m.cells.today 0
+  set mean.cells.today 0
+  set mean.f.cells.today 0
+  set mean.m.cells.today 0
+  set prov.crop.today 0
+  set prov.nat.today 0
+  ; reset mean cells per female at the start of each simulated year
+  if doy = 1 [
+    set year year + 1
+    if year > sim.yrs [
+      print "go: Simulation reached the end, defined by Num.repeat.yr or set by the input file List.input.floral. Click Setup to start a new simulation."
+      set year sim.yrs + 1
+      stop
+    ] ; simulation stops when all years defined by the input file have been simulated
+
+    set bees.emerged.yr 0
+    set f.emerged.yr 0
+    set m.emerged.yr 0
+    set bees.nesting 0
+    set sum.cells 0
+    set sum.f.cells 0
+    set sum.m.cells 0
+    set mean.cells 0
+    set mean.f.cells 0
+    set mean.m.cells 0
+    set deaths.exp.in 0
+    set deaths.exp.ad 0
+    set sum.exposure.in 0  ; for testing
+    set cnt.em 0 ; for testing
+    set exposure.in 0 ; for testing
+
+    if (MultiYearInput = TRUE) [ ; at the beginning of each simulated year, read in the next yearly floral scenario file from the list
+      set f.list csv:from-file (item (year - 1) list.input.files)
+ ;     type "go: first day of year; floral input: " print item (year - 1) list.input.files ; for testing
+      ; check if file length is correct (expecting a list of 366 item: header and one row for each day of the year)
+      if (length f.list != 366) [
+        user-message "Warning: Floral input file has the wrong length (expects 365 entries in each column)!"
+        type "go: Warning: Floral input file from year " type year print " has the wrong length (expects 365 entries in each column)!"
+        stop
+      ]
+      set DD.thresh item (year - 1) list.DD.thresh
+      set DD.max.cells item (year - 1) list.DD.max.cells
+    ]
+    ; the input file list determines the number of years simulated
+    ; each input file is a time series for one year (365 days: first column is the day of year, all following columns define
+    ;  the daily quality of the floral resources for each simulated year)
+;    type "go: first day of year; DD.thresh: " type DD.thresh type ", DD.max.cells: " print DD.max.cells ; for testing
+  ]
+
+  ; set daily value of floral resource quality (from matrix read from file)
+  let f.tmp item doy f.list
+  set prop.forag.day item 1 f.tmp
+  if (prop.forag.day < 0 OR prop.forag.day > 1) [
+    user-message "WARNING: Proportional foraging (prop.forag.day) read from input is outside of defined value range."
+    print "go: WARNING: Proportional foraging (prop.forag.day) read from input is outside of defined value range."
+  ]
+  set Q.crop item 2 f.tmp
+  if (Q.crop < 0 OR Q.crop > 1) [
+    user-message "WARNING: Resource availability from crop (Q.crop) read from input is input outside of defined value range."
+    print "go: WARNING: Resource availability from crop (Q.crop) read from input is input outside of defined value range."
+  ]
+  set Q.nat item 3 f.tmp
+  if (Q.nat < 0 OR Q.nat > 1) [
+    user-message "WARNING: Resource availability from off-crop (Q.nat) read from input is input outside of defined value range."
+    print "go: WARNING: Resource availability from off-crop (Q.nat) read from input is input outside of defined value range."
+  ]
+  set crop.forag item 4 f.tmp
+  if (crop.forag < 0 OR crop.forag > 1) [
+    user-message "WARNING: Proportional foraging on crop (crop.forag) read from input is input outside of defined value range."
+    print "go: WARNING: Proportional foraging on crop (crop.forag) read from input is input outside of defined value range."
+  ]
+  ; *** Exposure Effects Module
+  if (Effects = TRUE) [
+    set conc.nectar item 5 f.tmp
+    set conc.pollen item 6 f.tmp
+    set conc.spray item 7 f.tmp
+    set conc.mat item 8 f.tmp
+    set conc.leaf item 9 f.tmp
+  ]
+  ; exposure-caused adult (emerged and nesting) death counter reset every day
+  set deaths.exp.ad.today 0
+  ; ***
+
+  ; daily updates of bee developmental stage, mortality applied, nesting
+  ; ODD - Submodel 1 "Life cycle"
+  ask turtles [ life.cycle ]
+
+  ; for summary interface plots and outputs:
+  set bees.nesting.today count turtles with [ life.stage = "nesting" ]
+  set f.postemergent.today bees.nesting.today + count turtles with [ sex = "female" AND life.stage = "emerged" ]
+  set bees.emerged.yr f.emerged.yr + m.emerged.yr
+
+  ifelse bees.nesting.today > 0 [
+    set mean.cells.today mean [f.cells.today + m.cells.today] of turtles with [life.stage = "nesting"]
+    set mean.f.cells.today mean [f.cells.today] of turtles with [life.stage = "nesting"]
+    set mean.m.cells.today mean [m.cells.today] of turtles with [life.stage = "nesting"]
+  ][
+    set sum.cells.today 0
+    set sum.f.cells.today 0
+    set sum.m.cells.today 0
+    set mean.cells.today 0
+    set mean.f.cells.today 0
+    set mean.m.cells.today 0
+  ]
+  if bees.nesting > 0 [
+    set mean.cells sum.cells / bees.nesting
+    set mean.f.cells sum.f.cells / bees.nesting
+    set mean.m.cells sum.m.cells / bees.nesting
+  ]
+
+  ; *** Exposure Effects Module
+  if (Effects = TRUE) [ ; for testing
+    with-local-randomness [
+      ifelse any? turtles with [life.stage = "nesting"]
+      [ set C.effective.today mean [C.effective.ini] of turtles with [life.stage = "nesting"] ]
+      [ set C.effective.today 0 ]
+      if sum.exposure.in > 0
+      [ set exposure.in sum.exposure.in / cnt.em ]
+    ]
+  ]
+  ; ***
+  tick
+end
+
+; ODD - Submodel 1 "Life cycle"
+; called in every time step: implements individual's aging, stage transitions and background mortality
+to life.cycle
+  if life.stage = "egg" [
+    if age.stage > dev.egg [
+      set life.stage "larva"
+      set age.stage 0
+    ]
+  ]
+  if life.stage = "larva" [
+    if age.stage > dev.larva [
+      set life.stage "cocoon"
+      set age.stage 0
+    ]
+  ]
+  ; background mortality for all in-nest life stages applied at time of emergence from nest
+  if life.stage = "cocoon" [
+    if (year > hatch.year AND doy > latest.emerge) [ ; kill bee if not emerged at the end of the emergence period (important for simulations of semi-field studies)
+      type "life.cycle: Warning (simulated date: doy " type doy type ", year " type year type "): bee agent " type self type " did not emerge this season; forced agent death. Agent's emerge.doy: " print emerge.doy
+      die
+    ]
+    if doy = emerge.doy [
+      if (hatch.year < year OR Voltinism = "multivoltine") [
+        if (age.stage < dev.cocoon) [
+          type "life.cycle; bee " type self type " emerged before completing development, cocoon age: " print age.stage
+        ]
+        if sex = "female" [
+          if (random-float 1) > (max.survival.e.f * prov.size) [ die ]
+          set f.emerged.yr f.emerged.yr + 1
+          set life.stage "emerged"
+          set xcor random-xcor
+          set ycor 4
+          set shape "bee"
+          set age.stage 0
+        ]
+        if sex = "male" [
+          if (random-float 1) > (max.survival.e.m * prov.size) [ die ]
+          set m.emerged.yr m.emerged.yr + 1
+          set life.stage "emerged"
+          set xcor random-xcor
+          set ycor 5
+          set shape "bee"
+          set age.stage 0
+        ]
+      ]
+    ]
+  ]
+  if life.stage = "emerged" [
+    ; bees in life stage "emerged" are assumed not to have a daily background mortality
+    ; female emerged bees have a probability to die at the end of the life stage
+    ;  (interface input "emerged.survival" reflecting death after emergence and before nesting, failure to nest, dispersal)
+    if sex = "female" [
+      ; *** Exposure Effect Module: exposure in emerged bees only from food consumption and direct spray ***
+      ; effects only implemented for females
+      if Effects = TRUE [ with-local-randomness [ effect.adult ] ]
+      ; ***
+      if age.stage >= t.maturation [
+        if (random-float 1) > emerged.survival [ die ]
+        set life.stage "nesting"
+        set bees.nesting bees.nesting + 1
+        set age.stage 0
+      ]
+    ]
+    ; male emerged bees die at the end of their defined life span (m.life)
+    if sex = "male" [
+      if age.stage >= m.life [ die ]
+    ]
+  ]
+  if life.stage = "nesting" [
+    set f.cells.today 0
+    set m.cells.today 0
+    if age.stage > max.nesting.life [ die ] ; bee reached its maximum life span
+                                            ; all emerged adults (emerged and nesting) have a probability of death
+                                            ; the daily probability of death is assumed to be independent of post-emergent age
+                                            ; the assumed average survival rate to the reported maximum post-emergent life span (max.adult.life) is 1%
+    ; *** Exposure Effect Module ***
+    if Effects = TRUE [ with-local-randomness [ effect.adult ] ]
+    ; ***
+    ; Nest building submodel: daily cell production
+    nest.building
+    ; Daily mortality
+    if (random-float 1) > p.max.nesting.life ^ (1 / max.nesting.life) [ die ]
+  ]
+  set age.stage age.stage + 1
+  set total.age total.age + 1
+end
+
+; ODD - Submodel 2: Reproduction (nest building)
+; called in every time step by nesting females only
+; Cell production rate, offspring sex ratio and relative provision size
+;   is dependent on daily floral input scenario and female age
+; If density dependence is 'on', applied to cell production rate (calling DD.nesting)
+to nest.building
+  ; calculate relative daily provision collection (provisions collected dependent on floral input scenario)
+  calc.provision
+  ; cell production rate today
+  let t.cell.prod cell.prod.rate
+  ; apply density dependence of cell production rate (dependent on total number of individuals in in-nest life stages)
+  if Density.dep = TRUE [ set t.cell.prod t.cell.prod * DD.nesting ]
+  ; today's total number of cells produced (including the 'unfinished' cell from previous day)
+  set cell.prod cell.prod + t.cell.prod
+  ; sex ratio of cells (offspring) produced (female/total)
+  set sex.ratio cell.sex.ratio
+  ; relative provision size (applies to both sexes)
+  set prov.size cell.prov.size
+
+  ; new bees are created accordingly
+  ; Note that all turtles-own variables not set by 'hatch' are inherited from the mother bee:
+  ;   nesting.strategy
+  ;   prov.size (daily relative provision size per cell)
+  repeat floor cell.prod [
+    ifelse (random-float 1) < sex.ratio [   ; female offspring
+      hatch 1 [
+        set ycor nest.y.cor
+        set shape "bug"
+        set size 0.5
+        set sex "female"
+        set life.stage "egg"
+        set hatch.year year
+        set total.age 0
+        set age.stage 0
+        ; emergence date is chosen by each individual bee:
+        ;  in case of univoltine life cycles, the bee chooses an emergence date (day of year) in the following year
+        ;  in case of multivoltine life cycles: if the bee can complete its development before the lastest emergence date,
+        ;  it will emerge the same year at the time of completion of its development
+        ;  otherwise, it will emerge the following year
+        ifelse (Voltinism = "univoltine")
+        [ set emerge.doy round (random-normal day.emerge.f var.emerge.f) ]
+        [
+          ifelse (doy + dev.egg  + 1 + dev.larva  + 1 + dev.cocoon + 1 < latest.emerge)
+          [ set emerge.doy doy + dev.egg + 1 + dev.larva + 1 + dev.cocoon + 1 ]
+          [ set emerge.doy round (random-normal day.emerge.f var.emerge.f) ]
+        ]
+        if (emerge.doy > latest.emerge) [
+          print "WARNING (life.cycle): emerge date set after latest.emerge: bee (egg) died."
+          die
+        ]
+        set mort.prob 0
+        set cell.prod 0
+        set f.cells.today 0
+        set m.cells.today 0
+        set f.cell.cnt 0
+        set m.cell.cnt 0
+        set prov.today 0
+        set sex.ratio -1
+        set nest.y.cor 3
+        ; *** Exposure Effect Module ***
+        if Effects = TRUE [
+          if GUTS = "GUTS-IT" [
+            with-local-randomness [
+              let p round ((random-float 1) * 1000)
+              ifelse (p = 1000)
+              [ set t.effects_IT item 999 ThreshList_IT ]
+              [ set t.effects_IT item p ThreshList_IT ]
+              ;      type p type ", conc: " print guts_it_thresh
+            ]
+          ]
+          ; Note that c.provision is 'inherited' from the mother bee agent
+          set c.nest.soil conc.mat ; ug/g
+          set c.nest.leaf conc.leaf ; ug/cm2
+          set d.since.spray -1
+          set C.stomach 0
+          set C.direct.spray 0
+          set C.contact.mat 0
+          set C.effective 0
+          set C.effective.ini 0 ; for testing
+          set C_i 0
+        ]
+        ; ***
+      ]
+      set nest.y.cor nest.y.cor - 0.5
+      set f.cells.today f.cells.today + 1
+      set f.cell.cnt f.cell.cnt + 1
+      set sum.f.cells.today sum.f.cells.today + 1
+      set sum.cells.today sum.cells.today + 1
+      set sum.f.cells sum.f.cells + 1
+      set sum.cells sum.cells + 1
+    ] [  ; male offspring
+      hatch 1 [
+        set ycor nest.y.cor
+        set shape "bug"
+        set size 0.3
+        set sex "male"
+        set life.stage "egg"
+        set hatch.year year
+        set total.age 0
+        set age.stage 0
+        ; emergence date is chosen by each individual bee:
+        ;  in case of univoltine life cycles, the bee chooses an emergence date (day of year) in the following year
+        ;  in case of multivoltine life cycles: if the bee can complete its development before the lastest emergence date,
+        ;  it will emerge the same year at the time of completion of its development
+        ;  otherwise, it will emerge the following year
+        ifelse (Voltinism = "univoltine")
+        [ set emerge.doy round (random-normal day.emerge.m var.emerge.m) ]
+        [
+          ifelse (doy + dev.egg  + 1 + dev.larva  + 1 + dev.cocoon + 1 < latest.emerge)
+          [ set emerge.doy doy + dev.egg + 1 + dev.larva + 1 + dev.cocoon + 1 ]
+          [ set emerge.doy round (random-normal day.emerge.m var.emerge.m) ]
+        ]
+        if (emerge.doy > latest.emerge) [
+          print "WARNING (life.cycle): emerge date set after latest.emerge: bee (egg) died."
+          die
+        ]
+        set mort.prob 0
+        set cell.prod 0
+        set f.cells.today 0
+        set m.cells.today 0
+        set f.cell.cnt 0
+        set m.cell.cnt 0
+        set prov.today 0
+        set sex.ratio -1
+        set nest.y.cor 6
+        ; *** Exposure Effect Module ***
+        if Effects = TRUE [
+          if GUTS = "GUTS-IT" [
+            with-local-randomness [
+              let p round ((random-float 1) * 1000)
+              ifelse (p = 1000)
+              [ set t.effects_IT item 999 ThreshList_IT ]
+              [ set t.effects_IT item p ThreshList_IT ]
+              ;      type p type ", conc: " print guts_it_thresh
+            ]
+          ]
+          ; Note that c.provision is 'inherited' from the mother bee agent
+          set c.nest.soil conc.mat ; ug/g
+          set c.nest.leaf conc.leaf ; ug/cm2
+          set d.since.spray -1 ; unused in males
+          set C.stomach 0 ; unused in males
+          set C.direct.spray 0 ; unused in males
+          set C.contact.mat 0 ; unused in males
+          set C.effective 0 ; unused in males
+          set C.effective.ini 0 ; unused in males ; for testing
+          set C_i 0 ; unused in males
+        ]
+        ; ***
+      ]
+      set nest.y.cor nest.y.cor - 0.3
+      set m.cells.today m.cells.today + 1
+      set m.cell.cnt m.cell.cnt + 1
+      set sum.m.cells.today sum.m.cells.today + 1
+      set sum.cells.today sum.cells.today + 1
+      set sum.m.cells sum.m.cells + 1
+      set sum.cells sum.cells + 1
+
+    ]
+  ]
+  set cell.prod cell.prod - (floor cell.prod)
+end
+
+; called by nesting females (in procedure nest.building)
+; calculates the effective provision collection on a given day (as number of cell provisions),
+;  dependent on resource availability / quality (from floral input scenario)
+to calc.provision
+  ; set relative forage availability to the effective foraging time available today
+  let rel.Q prop.forag.day
+  ; if using stochastic proportion of foraging on crop (set on interface)
+  if (stoch.crop.forag = TRUE) [
+    ; stochastic proportion only set if an input value other than 0 (no crop foraging) or 1 (only foraging on crop) is set
+    if (crop.forag > 0 AND crop.forag < 1) [
+      with-local-randomness [ set crop.forag random-float 1 ] ; crop.forag set to random number between 0 and 1
+    ]
+  ]
+  ; relative amount of collected provision sourced from crop
+  set prov.crop.today rel.Q * crop.forag
+  ; relative amount of collected provision sourced off-crop
+  set prov.nat.today rel.Q - prov.crop.today
+  ; resource availability from crop
+  set prov.crop.today prov.crop.today * Q.crop
+  ; resource availability from off-crop
+  set prov.nat.today prov.nat.today * Q.nat
+  ; effective provision amount (number of provisions) collected today
+  set prov.today prov.crop.today + prov.nat.today
+;;  type "calc.provision, Turtle: " type self type ", prov.today: " print prov.today ; for testing
+
+  ; *** Exposure Effects Module ***
+  ; calculate exposure concentration in provision
+  if (Effects = TRUE) [
+    ; considering provision composition (pollen vs. nectar)
+    ; nectar_prop is an input defining the proportion of nectar in the total provision by weight;
+    ;  assumption that the remainder of the provision is pollen;
+    ;  requires that concentrations in nectar and pollen are both given by weight (ug a.i./g nectar or pollen)
+    let c.crop ((nectar_prop * conc.nectar) + ((1 - nectar_prop) * conc.pollen))
+    ; residue in provision dependent on proportion of resources collected from crop
+    set c.provision 0
+    if (prov.today > 0) [ set c.provision c.crop * (prov.crop.today / prov.today) ]
+  ]
+  ; ***
+end
+
+; calculates daily total rate of cells built (dependent on female age and floral resource quality); includes cells with female and male offspring
+to-report cell.prod.rate
+  let cell.age (a.cell.age * age.stage + 1)
+  let cell.res 0
+  ; no cell production on days without foarging/ floral resource availability
+  if (prov.today > 0) [ set cell.res (a.cell.resource * prov.today + (1 - a.cell.resource)) ]
+
+  report (max.cells * cell.age * cell.res)
+end
+
+; calculate daily sex ratio of cells produced (female cells / all cells)
+to-report cell.sex.ratio
+  let sex.age (a.sex.age * age.stage + 1)
+  let sex.res (a.sex.resource * prov.today + (1 - a.sex.resource))
+
+  let f.r max.f.ratio * sex.age * sex.res
+  if f.r < 0 [ set f.r 0 ]
+  report f.r
+end
+
+; calculate relative cell provision size (1 = maximum size; 0 = no provision)
+to-report cell.prov.size
+  let size.age (a.size.age * age.stage + 1)
+  let size.res (a.size.resource * prov.today + (1 - a.size.resource))
+
+  report (size.age * size.res)
+end
+
+to-report DD.nesting
+  ; update number of cells currently occupied (makes sure the cells produced by other females on the same day are also included)
+  let occ.cells count turtles with [ life.stage = "egg" or life.stage = "larva" or life.stage = "cocoon" ]
+
+  let rel.cell.prod 1
+  if occ.cells > DD.thresh [
+    if DD.funct = "linear" [ set rel.cell.prod ((-1) * (occ.cells - DD.thresh) / (DD.max.cells - DD.thresh)) + 1 ]
+    if DD.funct = "log"    [ set rel.cell.prod 1 / (1 + exp(ln(occ.cells - DD.thresh) - ln((DD.max.cells - DD.thresh) / 2)) ^ DD.log.slope) ]
+  ]
+ ; type "DD.nesting: relative cell production rate: " print rel.cell.prod ; for testing
+
+  report rel.cell.prod
+end
+
+; set nesting stragey according to the species defined on the interface
+to-report species.strategy
+  if species = "N.melanderi" [ report "below" ]
+  if species = "E.pruinosa" [ report "below" ]
+  if species = "M.rotundata" [ report "leafcutting" ]
+  if species = "O.bicornis" [ report "above" ]
+  if species = "O.cornifrons" [ report "above" ]
+  if species = "O.cornuta" [ report "above" ]
+  if species = "O.lignaria" [ report "above" ]
+end
+
+; ***********************************************************************************************
+; *** Exposure and Effect Module ***
+
+; calculate daily effect on survival of post-emergent females
+; note that effect on post-emergent males are not simulated
+to effect.adult
+  set C.effective 0 ; ng/bee; effective concentration (corresponds to external concentration in GUTS)
+                    ; is recalculated in each GUTS time step as a sum of exposures from different routes (see below)
+                    ; C.effective is the amount (in ng) of compound received per individual, i.e., it corresponds to ng/bee
+
+  ; * Exposure from nectar and pollen consumption *
+  ; Nectar and pollen consumption are independent of quality of floral resources
+  ; The effective concentration received from oral exposure (due to consumption of exposed nectar and/or pollen) is assumed to correspond
+  ;  directly to the residue in the consumed food (C.stomach, in ng/bee).
+  ;  This assumption corresponds to the handling of chronic oral toxicity study data in BeeGUTS (not the acute oral study data).
+  ;  Note that this results the stomach release rate (kSR) from BeeGUTS is not used and corresponds to the assumption that
+  ;  adult females digest all nectar and pollen consumed in one day within 24 h.
+  ; The external (effective) concentration derived from oral exposure is assumed to be constant for each day
+  ;  (corresponding to the assumptions in BeeGUTS for chronic oral exposure)
+  let crop.today prop.forag.day * crop.forag
+  ; C.stomach: amount of compound (ng) in stomach (corresponds to ng/bee)
+  ;  Note on units: ad.nectar.cons [mg] * conc.nectar [ug/g] = (ad.nectar.cons / 1000) [g] * (conc.nectar * 1000) ng/g; applies to pollen as well
+  set C.stomach ((ad.nectar.cons * conc.nectar) + (ad.pollen.cons * conc.pollen)) * crop.today
+
+  ; * Exposure from direct spray *
+  ; Compound stays on the bee until all is transferred to the effective concentration over time.
+  ; Multiple spray events are additive (if they happen within 10 days, see below).
+  ; 10 days after the last exposure to direct spray, C.direct.spray is set to 0 (assumption that all compound is gone from the bee's surface);
+  ;  corresponds to the duration simulated by BeeGUTS (Baas et al. 2022)
+  ;  C.direct.spray at the start of the day: gets reduced during the day (see guts loop below)
+  ; Consideration of probability that a bee is foraging in crop during application
+  let in.crop.today random-float 1 ; draw random number between 0 and 1
+  ifelse (in.crop.today < prop.forag.day * crop.forag)
+	[ set in.crop.today 1 ] ; bee was foraging in crop today
+	[ set in.crop.today 0 ] ; bee was not foraging in crop today
+
+  ifelse (conc.spray > 0 AND in.crop.today > 0)[ ; the bee was exposed to direct spray today
+    set d.since.spray 0
+    set C.direct.spray C.direct.spray + conc.spray ; amount of compound (ng) on the surface of the bee from direct spray;
+                                                   ; note that conc.spray is given in mg/L (=ng/uL)
+                                                   ; and a single droplet of 1 uL is assumed to hit the bee (corresponding to droplet size in acute contact tests with the honey bee),
+                                                   ; residues present from previous day are included;
+  ] [
+    set d.since.spray d.since.spray + 1
+    if d.since.spray > 10 [ ; last direct spray occurred 11 days ago: no residue on bee assumed (first order decline never reaches 0 and would result triggering GUTS despite very low residual concentrations)
+      set C.direct.spray 0
+      set d.since.spray -1
+    ]
+  ]
+  ; * Exposure from contact to nesting material or matrix (nesting females only) *
+  let exp.time.mat 0
+  if life.stage = "nesting" [
+    if Transfer.mat.adult = TRUE [
+      ; C.contact.mat: amount of compound (ng) per bee and day received from contact with exposed nesting matrix or material
+      if nest.strategy = "above" [
+        ; Note on units: C.contact.mat [ng] = TC [g/d] * conc.mat [ug/g] = TC [g/d] * (conc.mat * 1000) [ng/g]
+        set C.contact.mat TC_soil * (conc.mat * 1000) ; contribution of contact to nesting material or matrix to effective concentration
+                                                      ; exp.time.mat defines the time (in proportion of a day) that a nesting bee is exposed to nesting material or matrix (used in GUTS below)
+        set exp.time.mat t.guts * ad.ET ; time of exposure to soil corresponds to time spent nest building
+      ]
+      if nest.strategy = "leafcutting" [
+        ; Note on units: C.contact.mat [ng] = TC [cm2/d] * conc.mat [ug/cm2] = TC [cm2/d] * (conc.mat * 1000) [ng/g]
+        set C.contact.mat TC_leaf * (conc.leaf * 1000)
+        set exp.time.mat t.guts * ad.ET ; time of exposure to leaf material for nest lining corresponds to time spent nest building
+      ]
+      if nest.strategy = "below" [
+        ifelse Exposure.resting.soil = TRUE
+        [ set exp.time.mat t.guts ] ; assumption that a below-ground nesting bee is exposed all day via nesting matrix (soil)
+        [ set exp.time.mat t.guts * ad.ET ]
+      ]
+    ]
+  ]
+
+  ; * Apply effects (BeeGUTS; Baas et al. 2022) *
+  let cnt.guts 0 ; for testing
+  set C.effective.ini C.stomach + C.contact.mat + C.direct.spray ; for testing
+  if (C.stomach + C.contact.mat + C.direct.spray) > 0 [ ; only run GUTS if effective concentration > 0
+    repeat t.guts [
+      ; Effective (external) concentration is calculated as the sum of compound received from residue in the stomach,
+      ;  uptake from direct spray and contact to nesting material or matrix.
+      ; Contribution to effective concentration from oral exposure (nectar and pollen consumption): C.stomach
+      set C.effective C.stomach
+      ; Contribution to effective concentration from direct spray
+      if C.direct.spray > 0 [
+        set C.direct.spray C.direct.spray * exp((-1) * k_CA / t.guts)
+        set C.effective C.effective + C.direct.spray
+      ]
+      ; Contribution to effective concentration from contact with exposed nesting material or matrix
+      ; exposure from contact to nesting material or matrix (nesting bees only): exposure only during contact with the material (defined by ad.ET)
+      if exp.time.mat > 0 [
+        set C.effective C.effective + C.contact.mat
+        set exp.time.mat exp.time.mat - 1
+      ]
+      if GUTS = "GUTS-SD" [ GUTS_SD C.effective ]
+      if GUTS = "GUTS-IT" [ GUTS_IT C.effective ]
+
+;      type self type ", " type doy type "." type cnt.guts type ", " print C.effective ; for testing
+
+      set cnt.guts cnt.guts + 1
+    ]
+  ]
+end
+
+; calculate effects on survival of in-nest life stages applied at time of emergence
+to effect.in.nest
+ ; type "procedure effect.in.nest " print self ; for testing
+  let exposure 0
+  ifelse Transfer.mat.dev = FALSE
+  ; no transfer of residue from nest matrix/material to developing bee/provision assumed
+  [ set exposure c.provision ] ; ug/g; c.provision is calculated upon completion of the provision for the individual in 'calc.provision'; exposure in ng/g provision
+  [
+    ; ground-nesting bees: residues in soil nest matrix are considered
+    if nest.strategy = "below"
+    [
+      ; full mixing of soil residue with developing bee/provision assumed (e.g., Nomia, Peponapis):
+      ;   only considered if the residue concentration in the provisions is lower than in the soil
+      ifelse c.provision >= c.nest.soil ; c.nest.soil corresponds to conc.mat on the day of the individual's 'creation' (completion of brood cell)
+      [ set exposure c.provision ]
+      [ set exposure c.nest.soil ]
+    ]
+    ; above-ground nesting bees with soil/mud cell partitions (e.g., Osmia):
+    ;   residue in one cell partition assumed to mix equally across the partition and the provision
+    if nest.strategy = "above"
+    [
+      let c.temp c.nest.soil * (SM / (SM + weight.prov)) ; c.nest.soil corresponds to conc.mat on the day of the individual's 'creation' (completion of brood cell)
+      ifelse c.provision >= c.temp
+      [ set exposure c.provision ]
+      [ set exposure c.temp ]
+    ]
+    ; above-ground nesting bees with cell lining made from leaf pieces (e.g. Megachile):
+    ;   residue in leaf material assumed to mix equally across the leaf material and the provision
+    if nest.strategy = "leafcutting"
+    [
+      ; Note on units: c.temp [ug/g] = c.nest.leaf [ug/cm2] * F [-] * SA_i [cm2] / weight.prov [mg] = c.nest.leaf [ug/cm2] * F [-] * SA_i [cm2] / (weight.prov / 1000) [g]
+      let c.temp (c.nest.leaf * F * SA_i) / weight.prov / 1000
+      ifelse c.provision >= c.temp
+      [ set exposure c.provision ]
+      [ set exposure c.temp ]
+    ]
+  ]
+  set sum.exposure.in sum.exposure.in + exposure ; for testing
+  set cnt.em cnt.em + 1 ; for testing
+  let effect dose.response.log dr.intercept dr.slope exposure
+  if (random-float 1) > effect [
+    set deaths.exp.in deaths.exp.in + 1
+    die
+  ]
+end
+
+; calculate dose-response using log-linear function
+; returns survival rate
+to-report dose.response.log [ intercept slope concentration ]
+  let survival 1
+  if concentration > 0 [
+    set survival intercept + (slope * (log concentration 10)) ; log-linear function is not bound to [0, 1]
+    if survival > 1 [ set survival 1 ]
+    if survival < 0 [ set survival 0 ]
+  ]
+  report survival
+end
+
+; ***********************************************************************************************
+
+; procedure adapted from BEEHAVE (Becher et al. 2014): displaying calendar date on the interface (not used anywhere else in the code)
+to-report DateREP
+  let month-names (list "January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December")
+  let days-in-months (list 31 28 31 30 31 30 31 31 30 31 30 31)
+  let month 0
+  let dayOfMonth 0
+  let sumDaysInMonths 0
+  while [ sumDaysInMonths < doy ]
+  [
+    set month month + 1
+    set sumDaysInMonths sumDaysInMonths + item (month - 1) days-in-months
+    set dayOfMonth doy - sumDaysInMonths + item (month - 1) days-in-months
+  ]
+
+  report (word dayOfMonth "  " (item (month - 1) month-names) " " year )
+end
+
+; ***********************************************************************************************
+
+; procedure to check whether model outputs correspond to original SolBeePop_ecotox version
+; using O. bicornis settings with dimethoate exposures and effects (2021 semi-field study)
+to version.check
+  let control.results TRUE
+  let effect.results TRUE
+
+  ;; 1) check control simulation (no effects)
+  set Start.day 1
+  set Species "O.bicornis"
+  set Voltinism "univoltine"
+  set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal_DIMexp.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 105
+set var.emerge.f 3
+set day.emerge.m 91
+set var.emerge.m 2
+set latest.emerge 365
+set dev.egg 8
+set dev.larva 32
+set dev.cocoon 68
+set t.maturation 3
+set m.life 14
+set max.nesting.life 36
+set p.max.nesting.life 0.04
+set max.f.ratio 0.59
+set max.cells 2
+set max.survival.e.f 0.74
+set max.survival.e.m 0.74
+set emerged.survival 0.544
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects FALSE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup
+  repeat 365 [go]
+  type "control simulation, sum emerged: " type bees.emerged.yr type ", female cells: " type sum.f.cells type ", male cells: " print sum.m.cells
+  ifelse (bees.emerged.yr != 229 OR sum.f.cells != 321 OR sum.m.cells != 580)
+  [
+    set control.results FALSE
+    print "Control simulation results without exposures: numbers do not match with original version."
+  ]
+  [ print "Control simulation results without exposures: numbers match with original version." ]
+
+  ;; 2) check effect simulation
+  set Start.day 1
+set Species "O.bicornis"
+set Voltinism "univoltine"
+set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal_DIMexp.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 105
+set var.emerge.f 3
+set day.emerge.m 91
+set var.emerge.m 2
+set latest.emerge 365
+set dev.egg 8
+set dev.larva 32
+set dev.cocoon 68
+set t.maturation 3
+set m.life 14
+set max.nesting.life 36
+set p.max.nesting.life 0.04
+set max.f.ratio 0.59
+set max.cells 2
+set max.survival.e.f 0.74
+set max.survival.e.m 0.74
+set emerged.survival 0.544
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects TRUE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup
+  repeat 365 [go]
+
+  type "effect sim, sum emerged: " type bees.emerged.yr type ", female cells: " type sum.f.cells type ", male cells: " print sum.m.cells
+  ifelse (bees.emerged.yr != 226 OR sum.f.cells != 75 OR sum.m.cells != 58)
+  [
+    set effect.results FALSE
+    print "Effect simulation results with DIM exposures: numbers do not match with original version."
+  ]
+  [ print "Effect simulation results with DIM exposures: numbers match with original version." ]
+
+  ifelse (control.results = TRUE AND effect.results = TRUE) [
+    user-message "Check successful: outputs match with original SolBeePop_ecotox."
+    print "Check successful: outputs match with original SolBeePop_ecotox."
+  ][
+    user-message "Check failed: outputs do not match with original SolBeePop_ecotox."
+    print "Check failed: outputs do not match with original SolBeePop_ecotox."
+  ]
+
+
+end]]></code>
+  <widgets>
+    <view x="6" wrappingAllowedX="true" y="10" frameRate="30.0" minPycor="-8" height="174" showTickCounter="true" patchSize="10.0" fontSize="10" wrappingAllowedY="true" width="1014" tickCounterLabel="ticks" maxPycor="8" updateMode="0" maxPxcor="50" minPxcor="-50"></view>
+    <button x="424" y="194" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="82" display="Setup">setup</button>
+    <button x="511" y="194" height="40" disableUntilTicks="false" forever="true" kind="Observer" width="83" display="Run">go</button>
+    <button x="424" y="239" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55" display="1 Day">go</button>
+    <button x="484" y="239" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55" display="1 Month"><![CDATA[if ticks = 0 [ go ] ; to set date to 1 January
+let days-in-months (list 31 28 31 30 31 30 31 31 30 31 30 31)
+let month 0
+let dayOfYear remainder ticks 365.01
+  let dayOfMonth 0
+  let sumDaysInMonths 0
+  while [ sumDaysInMonths < dayOfYear ]
+  [
+    set month month + 1 
+    set sumDaysInMonths sumDaysInMonths + item (month - 1) days-in-months 
+    set dayOfMonth dayOfYear - sumDaysInMonths + item (month - 1) days-in-months  
+  ]
+
+repeat item (month - 1) days-in-months [ go ] 
+]]></button>
+    <button x="544" y="239" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55" display="1 Year">repeat 365 [ go ]</button>
+    <input x="810" multiline="false" y="667" height="60" variable="day.emerge.f" type="number" width="100">105.0</input>
+    <input x="834" multiline="false" y="732" height="60" variable="var.emerge.f" type="number" width="100">3.0</input>
+    <input x="827" multiline="false" y="927" height="60" variable="max.nesting.life" type="number" width="100">36.0</input>
+    <input x="531" multiline="false" y="467" height="60" variable="input.floral" type="string" width="283">Floral_generic_optimal.csv</input>
+    <input x="425" multiline="false" y="637" height="60" variable="max.cells" type="number" width="100">2.0</input>
+    <input x="425" multiline="false" y="702" height="60" variable="max.f.ratio" type="number" width="100">0.59</input>
+    <input x="595" multiline="false" y="630" height="60" variable="max.survival.e.f" type="number" width="100">0.74</input>
+    <input x="425" multiline="false" y="767" height="60" variable="a.cell.age" type="number" width="100">-0.006</input>
+    <input x="425" multiline="false" y="832" height="60" variable="a.sex.age" type="number" width="100">-0.0406</input>
+    <input x="530" multiline="false" y="750" height="60" variable="a.cell.resource" type="number" width="100">0.94</input>
+    <monitor x="424" precision="0" y="284" height="60" fontSize="11" width="100" display="Julian Day">doy</monitor>
+    <monitor x="529" precision="0" y="284" height="60" fontSize="11" width="100" display="Date &amp; Year">DateREP</monitor>
+    <input x="530" multiline="false" y="815" height="60" variable="a.sex.resource" type="number" width="100">0.42</input>
+    <input x="425" multiline="false" y="897" height="60" variable="a.size.age" type="number" width="100">-0.003</input>
+    <input x="530" multiline="false" y="880" height="60" variable="a.size.resource" type="number" width="100">0.114</input>
+    <input x="605" multiline="false" y="195" height="60" variable="Initial.num.f" type="number" width="100">100.0</input>
+    <input x="740" multiline="false" y="195" height="60" variable="Start.day" type="number" width="100">1.0</input>
+    <input x="1044" multiline="false" y="656" height="60" variable="dev.egg" type="number" width="100">8.0</input>
+    <input x="1044" multiline="false" y="721" height="60" variable="dev.larva" type="number" width="100">32.0</input>
+    <input x="833" multiline="false" y="862" height="60" variable="t.maturation" type="number" width="100">3.0</input>
+    <input x="1015" multiline="false" y="263" height="60" variable="RndSeed" type="number" width="100">42.0</input>
+    <input x="877" multiline="false" y="797" height="60" variable="latest.emerge" type="number" width="100">365.0</input>
+    <input x="1044" multiline="false" y="786" height="60" variable="dev.cocoon" type="number" width="100">68.0</input>
+    <plot x="7" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="Number" y="195" xMin="0.0" height="243" legend="true" xMax="10.0" yMin="0.0" width="407" xAxis="Day" display="Number of bees">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Total post-emergent adults" color="-16777216" legend="true">
+        <setup></setup>
+        <update>plot count turtles with [life.stage = "emerged" or life.stage = "nesting"]</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Total emerged females" color="-14439633" legend="true">
+        <setup></setup>
+        <update>plot f.emerged.yr</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Total emerged males" color="-955883" legend="true">
+        <setup></setup>
+        <update>plot m.emerged.yr</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Total nesting" color="-13345367" legend="true">
+        <setup></setup>
+        <update>plot bees.nesting</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Nesting today" color="-5825686" legend="true">
+        <setup></setup>
+        <update>plot bees.nesting.today</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Developing bees" color="-7500403" legend="true">
+        <setup></setup>
+        <update>plot count turtles with [life.stage = "egg" or life.stage = "larva" or life.stage = "cocoon"]</update>
+      </pen>
+    </plot>
+    <plot x="7" autoPlotX="true" yMax="1.0" autoPlotY="true" yAxis="Cells/female" y="443" xMin="0.0" height="217" legend="true" xMax="10.0" yMin="0.0" width="353" xAxis="Day" display="Cells per female (cumulative)">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Cells per female" color="-16777216" legend="true">
+        <setup></setup>
+        <update>plot mean.cells</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Female cells" color="-14439633" legend="true">
+        <setup></setup>
+        <update>plot mean.f.cells</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Male cells" color="-955883" legend="true">
+        <setup></setup>
+        <update>plot mean.m.cells</update>
+      </pen>
+    </plot>
+    <input x="635" multiline="false" y="763" height="60" variable="p.max.nesting.life" type="number" width="100">0.04</input>
+    <plot x="7" autoPlotX="true" yMax="1.0" autoPlotY="true" yAxis="Cells completed" y="665" xMin="0.0" height="217" legend="true" xMax="10.0" yMin="0.0" width="361" xAxis="Day" display="Mean cells per female per day">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="Mean cells" color="-16777216" legend="true">
+        <setup></setup>
+        <update>plot mean.cells.today</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Mean female cells" color="-14439633" legend="true">
+        <setup></setup>
+        <update>plot mean.f.cells.today</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="Mean male cells" color="-955883" legend="true">
+        <setup></setup>
+        <update>plot mean.m.cells.today</update>
+      </pen>
+      <pen interval="1.0" mode="2" display="Foraging" color="-13791810" legend="true">
+        <setup></setup>
+        <update>plot prop.forag.day</update>
+      </pen>
+    </plot>
+    <note x="642" y="397" backgroundDark="0" fontSize="11" width="148" markdown="false" height="42" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Each line in the file lists an input file for each simulted year plus DD parameters
+</note>
+    <monitor x="992" precision="0" y="198" height="60" fontSize="11" width="101" display="Simulated years">sim.yrs</monitor>
+    <chooser x="845" y="195" height="60" variable="Species" current="3" width="138" display="Species">
+      <choice type="string" value="N.melanderi"></choice>
+      <choice type="string" value="E.pruinosa"></choice>
+      <choice type="string" value="M.rotundata"></choice>
+      <choice type="string" value="O.bicornis"></choice>
+      <choice type="string" value="O.cornifrons"></choice>
+      <choice type="string" value="O.cornuta"></choice>
+      <choice type="string" value="O.lignaria"></choice>
+    </chooser>
+    <switch x="426" y="357" height="40" on="false" variable="MultiYearInput" width="120" display="MultiYearInput"></switch>
+    <input x="426" multiline="false" y="467" height="60" variable="Num.repeat.yr" type="number" width="100">2.0</input>
+    <input x="426" multiline="false" y="402" height="60" variable="List.input.floral" type="string" width="210">NA</input>
+    <note x="585" y="358" backgroundDark="0" fontSize="11" width="225" markdown="false" height="27" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">On: List.input.floral is used
+Off: Num.repeat.yr and input.floral are used</note>
+    <note x="660" y="532" backgroundDark="0" fontSize="11" width="150" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">input.floral is repeated each simulated year</note>
+    <chooser x="845" y="325" height="60" variable="Initial.stage" current="0" width="100" display="Initial.stage">
+      <choice type="string" value="cocoon"></choice>
+      <choice type="string" value="emerged"></choice>
+      <choice type="string" value="nesting"></choice>
+      <choice type="string" value="egg"></choice>
+      <choice type="string" value="larva"></choice>
+    </chooser>
+    <input x="740" multiline="false" y="260" height="60" variable="Initial.age" type="number" width="100">200.0</input>
+    <input x="635" multiline="false" y="698" height="60" variable="emerged.survival" type="number" width="100">0.544</input>
+    <input x="635" multiline="false" y="260" height="60" variable="Initial.num.m" type="number" width="100">200.0</input>
+    <input x="939" multiline="false" y="667" height="60" variable="day.emerge.m" type="number" width="100">91.0</input>
+    <input x="939" multiline="false" y="732" height="60" variable="var.emerge.m" type="number" width="100">2.0</input>
+    <input x="932" multiline="false" y="862" height="60" variable="m.life" type="number" width="100">14.0</input>
+    <input x="700" multiline="false" y="633" height="60" variable="max.survival.e.m" type="number" width="100">0.74</input>
+    <note x="446" y="604" backgroundDark="0" fontSize="11" width="137" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Cell production parameters</note>
+    <note x="667" y="597" backgroundDark="0" fontSize="11" width="72" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Survival rates</note>
+    <note x="832" y="621" backgroundDark="0" fontSize="11" width="122" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Phenology and life spans
+</note>
+    <note x="623" y="611" backgroundDark="0" fontSize="11" width="39" markdown="false" height="25" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Female</note>
+    <note x="744" y="610" backgroundDark="0" fontSize="11" width="28" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Male</note>
+    <note x="835" y="644" backgroundDark="0" fontSize="11" width="40" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Female</note>
+    <note x="941" y="644" backgroundDark="0" fontSize="11" width="24" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Male</note>
+    <note x="998" y="626" backgroundDark="0" fontSize="11" width="68" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Development 
+(both sexes)</note>
+    <switch x="425" y="544" height="40" on="false" variable="stoch.crop.forag" width="149" display="stoch.crop.forag"></switch>
+    <switch x="843" y="437" height="40" on="false" variable="Density.dep" width="179" display="Density.dep"></switch>
+    <input x="824" multiline="false" y="547" height="60" variable="DD.max.cells.s" type="number" width="100">2500.0</input>
+    <input x="843" multiline="false" y="482" height="60" variable="DD.thresh.s" type="number" width="100">250.0</input>
+    <chooser x="948" y="482" height="60" variable="DD.funct" current="0" width="100" display="DD.funct">
+      <choice type="string" value="linear"></choice>
+      <choice type="string" value="log"></choice>
+    </chooser>
+    <input x="961" multiline="false" y="547" height="60" variable="DD.log.slope" type="number" width="100">2.0</input>
+    <note x="855" y="390" backgroundDark="0" fontSize="11" width="183" markdown="false" height="42" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">IMPORTANT: 
+DD.thresh and DD.max.cells set in List.input.floral if MultiYearInput 'On'</note>
+    <note x="18" y="1122" backgroundDark="0" fontSize="11" width="1016" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">------------------------------------------------------------------------------------------------------------- Exposure Effect Module ----------------------------------------------------------------------------------------------------------------</note>
+    <switch x="426" y="993" height="40" on="false" variable="Effects" width="103" display="Effects"></switch>
+    <switch x="534" y="977" height="40" on="true" variable="Transfer.mat.adult" width="166" display="Transfer.mat.adult"></switch>
+    <switch x="572" y="1480" height="40" on="true" variable="Transfer.mat.dev" width="166" display="Transfer.mat.dev"></switch>
+    <input x="425" multiline="false" y="1252" height="60" variable="ad.nectar.cons" type="number" width="100">208.34</input>
+    <input x="425" multiline="false" y="1317" height="60" variable="ad.pollen.cons" type="number" width="100">11.6</input>
+    <input x="573" multiline="false" y="1525" height="60" variable="SM" type="number" width="100">187.0</input>
+    <input x="571" multiline="false" y="1253" height="60" variable="ad.ET" type="number" width="100">0.072</input>
+    <input x="736" multiline="false" y="1525" height="60" variable="F" type="number" width="100">0.0</input>
+    <input x="571" multiline="false" y="1318" height="60" variable="TC_soil" type="number" width="100">0.5</input>
+    <input x="425" multiline="false" y="1382" height="60" variable="k_CA" type="number" width="100">0.4</input>
+    <input x="737" multiline="false" y="1252" height="60" variable="kd_SD" type="number" width="100">0.39</input>
+    <input x="737" multiline="false" y="1317" height="60" variable="mw_SD" type="number" width="100">13.0</input>
+    <input x="736" multiline="false" y="1382" height="60" variable="bw_SD" type="number" width="100">0.014</input>
+    <input x="898" multiline="false" y="1252" height="60" variable="kd_IT" type="number" width="100">0.012</input>
+    <input x="898" multiline="false" y="1317" height="60" variable="mw_IT" type="number" width="100">2.4</input>
+    <input x="901" multiline="false" y="1382" height="60" variable="Fs_IT" type="number" width="100">3.0</input>
+    <note x="434" y="1215" backgroundDark="0" fontSize="11" width="187" markdown="false" height="29" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Adult exposure parameters
+Note dependence on nesting strategy</note>
+    <note x="785" y="1214" backgroundDark="0" fontSize="11" width="116" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Adult effect parameters </note>
+    <note x="721" y="1233" backgroundDark="0" fontSize="11" width="47" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">GUTS-SD</note>
+    <note x="865" y="1232" backgroundDark="0" fontSize="11" width="48" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">GUTS-IT</note>
+    <input x="428" multiline="false" y="1482" height="60" variable="nectar_prop" type="number" width="100">0.78</input>
+    <input x="719" multiline="false" y="1590" height="60" variable="SA_i" type="number" width="100">0.0</input>
+    <input x="896" multiline="false" y="1488" height="60" variable="dr.intercept" type="number" width="100">1.1534</input>
+    <input x="896" multiline="false" y="1553" height="60" variable="dr.slope" type="number" width="100">-0.7876</input>
+    <switch x="529" y="1022" height="40" on="false" variable="Exposure.resting.soil" width="166" display="Exposure.resting.soil"></switch>
+    <note x="435" y="1463" backgroundDark="0" fontSize="11" width="193" markdown="false" height="28" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">In-nest stages exposure parameters</note>
+    <note x="847" y="1457" backgroundDark="0" fontSize="11" width="134" markdown="false" height="30" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">In-nest effect parameters 
+(dose-response)</note>
+    <input x="428" multiline="false" y="1547" height="60" variable="weight.prov" type="number" width="100">306.0</input>
+    <chooser x="700" y="977" height="60" variable="GUTS" current="1" width="100" display="GUTS">
+      <choice type="string" value="GUTS-SD"></choice>
+      <choice type="string" value="GUTS-IT"></choice>
+      <choice type="string" value="NoEffects"></choice>
+    </chooser>
+    <input x="805" multiline="false" y="1023" height="60" variable="t.guts" type="number" width="100">10.0</input>
+    <plot x="10" autoPlotX="true" yMax="10.0" autoPlotY="true" yAxis="# deaths" y="1136" xMin="0.0" height="239" legend="true" xMax="10.0" yMin="0.0" width="371" xAxis="Day" display="Deaths from exposure">
+      <setup></setup>
+      <update></update>
+      <pen interval="1.0" mode="0" display="in-nest" color="-6459832" legend="true">
+        <setup></setup>
+        <update>plot deaths.exp.in</update>
+      </pen>
+      <pen interval="1.0" mode="0" display="adult" color="-14730904" legend="true">
+        <setup></setup>
+        <update>plot deaths.exp.ad</update>
+      </pen>
+    </plot>
+    <input x="570" multiline="false" y="1383" height="60" variable="TC_leaf" type="number" width="100">0.5</input>
+    <note x="530" y="1279" backgroundDark="0" fontSize="11" width="35" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">mg/d</note>
+    <note x="530" y="1337" backgroundDark="0" fontSize="11" width="35" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">mg/d</note>
+    <note x="676" y="1280" backgroundDark="0" fontSize="11" width="15" markdown="false" height="24" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">d</note>
+    <note x="676" y="1338" backgroundDark="0" fontSize="11" width="26" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">g/d</note>
+    <note x="675" y="1402" backgroundDark="0" fontSize="11" width="34" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">cm2/d</note>
+    <note x="910" y="1169" backgroundDark="0" fontSize="11" width="18" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">1/d</note>
+    <note x="842" y="1279" backgroundDark="0" fontSize="11" width="21" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">1/d</note>
+    <note x="841" y="1402" backgroundDark="0" fontSize="11" width="55" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">bee*d/ng</note>
+    <note x="842" y="1336" backgroundDark="0" fontSize="11" width="36" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">ng/bee</note>
+    <note x="1003" y="1280" backgroundDark="0" fontSize="11" width="18" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">1/d</note>
+    <note x="1003" y="1341" backgroundDark="0" fontSize="11" width="39" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">ng/bee</note>
+    <note x="533" y="1571" backgroundDark="0" fontSize="11" width="21" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">mg</note>
+    <note x="678" y="1548" backgroundDark="0" fontSize="11" width="28" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">mg</note>
+    <note x="828" y="1613" backgroundDark="0" fontSize="11" width="24" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">cm2</note>
+    <chooser x="845" y="260" height="60" variable="Voltinism" current="0" width="138" display="Voltinism">
+      <choice type="string" value="univoltine"></choice>
+      <choice type="string" value="multivoltine"></choice>
+    </chooser>
+    <button x="1100" y="202" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="104" display="O. bicornis">set Start.day 1
+set Species "O.bicornis"
+set Voltinism "univoltine"
+set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE 
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 105
+set var.emerge.f 3
+set day.emerge.m 91
+set var.emerge.m 2
+set latest.emerge 365
+set dev.egg 8
+set dev.larva 32
+set dev.cocoon 68
+set t.maturation 3
+set m.life 14
+set max.nesting.life 36 
+set p.max.nesting.life 0.04
+set max.f.ratio 0.59
+set max.cells 2
+set max.survival.e.f 0.74
+set max.survival.e.m 0.74
+set emerged.survival 0.544
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects FALSE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup</button>
+    <button x="1122" y="247" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="104" display="M. rotundata">set Start.day 1
+set Species "M.rotundata"
+set Voltinism "univoltine"
+set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE 
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 166
+set var.emerge.f 3
+set day.emerge.m 164
+set var.emerge.m 2
+set latest.emerge 185
+set dev.egg 3
+set dev.larva 9
+set dev.cocoon 8
+set t.maturation 7
+set m.life 7
+set max.nesting.life 52 
+set p.max.nesting.life 0.04
+set max.f.ratio 0.83
+set max.cells 2
+set max.survival.e.f 0.65
+set max.survival.e.m 0.65
+set emerged.survival 0.69
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects FALSE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup</button>
+    <button x="1122" y="292" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="104" display="N. melanderi">set Start.day 1
+set Species "N.melanderi"
+set Voltinism "univoltine"
+set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE 
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 174
+set var.emerge.f 6
+set day.emerge.m 167
+set var.emerge.m 6
+set latest.emerge 365
+set dev.egg 2
+set dev.larva 6
+set dev.cocoon 20
+set t.maturation 1
+set m.life 14
+set max.nesting.life 26 
+set p.max.nesting.life 0.04
+set max.f.ratio 0.51
+set max.cells 1
+set max.survival.e.f 0.868
+set max.survival.e.m 0.868
+set emerged.survival 0.544
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects FALSE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup</button>
+    <button x="1122" y="337" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="104" display="E. pruinosa">set Start.day 1
+set Species "E.pruinosa"
+set Voltinism "univoltine"
+set Initial.num.f 100
+set Initial.num.m 200
+set Initial.stage "cocoon"
+set Initial.age 200
+set RndSeed 42
+set MultiYearInput FALSE 
+set List.input.floral "NA"
+set Num.repeat.yr 2
+set input.floral "Floral_generic_optimal.csv"
+set stoch.crop.forag FALSE
+set Density.dep FALSE
+set DD.thresh.s 250
+set DD.max.cells.s 2500
+set DD.funct "linear"
+set DD.log.slope 2
+set day.emerge.f 212
+set var.emerge.f 30
+set day.emerge.m 202
+set var.emerge.m 15
+set latest.emerge 365
+set dev.egg 8
+set dev.larva 15
+set dev.cocoon 68
+set t.maturation 4
+set m.life 14
+set max.nesting.life 36 
+set p.max.nesting.life 0.04
+set max.f.ratio 0.7
+set max.cells 1.65
+set max.survival.e.f 0.74
+set max.survival.e.m 0.74
+set emerged.survival 0.544
+set a.cell.age -0.006
+set a.sex.age -0.0406
+set a.size.age -0.003
+set a.cell.resource 0.94
+set a.sex.resource 0.42
+set a.size.resource 0.114
+set Effects FALSE
+set ad.nectar.cons 208.34
+set ad.pollen.cons 11.6
+set k_CA 0.4
+set Transfer.mat.adult TRUE
+set ad.ET 0.072
+set TC_soil 0.5
+set TC_leaf 0.5
+set Exposure.resting.soil FALSE
+set GUTS "GUTS-IT"
+set t.guts 10
+set kd_SD 0.39
+set bw_SD 0.014
+set mw_SD 13
+set kd_IT 0.012
+set mw_IT 2.4
+set Fs_IT 3
+set nectar_prop 0.78
+set weight.prov 306
+set Transfer.mat.dev TRUE
+set SM 187
+set F 0
+set SA_i 0
+set dr.intercept 1.1534
+set dr.slope -0.7876
+setup</button>
+    <note x="1104" y="105" backgroundDark="0" fontSize="11" width="110" markdown="false" height="92" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">Default setup by species
+Note that Effect parameters are set to defaults for dimethoate</note>
+    <button x="1061" y="398" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="106" display="Version check">version.check</button>
+    <note x="530" y="1398" backgroundDark="0" fontSize="11" width="23" markdown="false" height="18" textColorDark="-1" textColorLight="-16777216" backgroundLight="0">1/d</note>
+  </widgets>
+  <info><![CDATA[## SolBeePop_ecotox: A population model for pesticide risk assessments of solitary bees
+SolBeePop_ecotox is an extension of SolBeePop (1), including exposures and effects to a pesticide.
+
+(1) Schmolke, A., Galic, N., & Hinarejos, S. (2023). SolBeePop: A model of solitary bee populations in agricultural landscapes. Journal of Applied Ecology, 60, 2573–2585. https://doi.org/10.1111/1365-2664.14541
+
+## Model description
+
+A description of the model is provided in a separate document, following the ODD protocol and TRACE documenation. Model parameters (set on the interface), model procedures and state variables are described in a Table provided with the documentation.
+
+In the code, additions for the ecotox module are marked with "Exposure Effect Module". The SolBeePop_ecototx code requires the extension "BeeGUTS.nls" in a separate file. A version check was added to the SolBeePop_ecotox code.]]></info>
+  <turtleShapes>
+    <shape name="default" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="5"></point>
+        <point x="40" y="250"></point>
+        <point x="150" y="205"></point>
+        <point x="260" y="250"></point>
+      </polygon>
+    </shape>
+    <shape name="airplane" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="0"></point>
+        <point x="135" y="15"></point>
+        <point x="120" y="60"></point>
+        <point x="120" y="105"></point>
+        <point x="15" y="165"></point>
+        <point x="15" y="195"></point>
+        <point x="120" y="180"></point>
+        <point x="135" y="240"></point>
+        <point x="105" y="270"></point>
+        <point x="120" y="285"></point>
+        <point x="150" y="270"></point>
+        <point x="180" y="285"></point>
+        <point x="210" y="270"></point>
+        <point x="165" y="240"></point>
+        <point x="180" y="180"></point>
+        <point x="285" y="195"></point>
+        <point x="285" y="165"></point>
+        <point x="180" y="105"></point>
+        <point x="180" y="60"></point>
+        <point x="165" y="15"></point>
+      </polygon>
+    </shape>
+    <shape name="arrow" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="0"></point>
+        <point x="0" y="150"></point>
+        <point x="105" y="150"></point>
+        <point x="105" y="293"></point>
+        <point x="195" y="293"></point>
+        <point x="195" y="150"></point>
+        <point x="300" y="150"></point>
+      </polygon>
+    </shape>
+    <shape name="bee" rotatable="true" editableColorIndex="0">
+      <polygon color="-303222273" filled="true" marked="false">
+        <point x="152" y="149"></point>
+        <point x="77" y="163"></point>
+        <point x="67" y="195"></point>
+        <point x="67" y="211"></point>
+        <point x="74" y="234"></point>
+        <point x="85" y="252"></point>
+        <point x="100" y="264"></point>
+        <point x="116" y="276"></point>
+        <point x="134" y="286"></point>
+        <point x="151" y="300"></point>
+        <point x="167" y="285"></point>
+        <point x="182" y="278"></point>
+        <point x="206" y="260"></point>
+        <point x="220" y="242"></point>
+        <point x="226" y="218"></point>
+        <point x="226" y="195"></point>
+        <point x="222" y="166"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="149"></point>
+        <point x="128" y="151"></point>
+        <point x="114" y="151"></point>
+        <point x="98" y="145"></point>
+        <point x="80" y="122"></point>
+        <point x="80" y="103"></point>
+        <point x="81" y="83"></point>
+        <point x="95" y="67"></point>
+        <point x="117" y="58"></point>
+        <point x="141" y="54"></point>
+        <point x="151" y="53"></point>
+        <point x="177" y="55"></point>
+        <point x="195" y="66"></point>
+        <point x="207" y="82"></point>
+        <point x="211" y="94"></point>
+        <point x="211" y="116"></point>
+        <point x="204" y="139"></point>
+        <point x="189" y="149"></point>
+        <point x="171" y="152"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="151" y="54"></point>
+        <point x="119" y="59"></point>
+        <point x="96" y="60"></point>
+        <point x="81" y="50"></point>
+        <point x="78" y="39"></point>
+        <point x="87" y="25"></point>
+        <point x="103" y="18"></point>
+        <point x="115" y="23"></point>
+        <point x="121" y="13"></point>
+        <point x="150" y="1"></point>
+        <point x="180" y="14"></point>
+        <point x="189" y="23"></point>
+        <point x="197" y="17"></point>
+        <point x="210" y="19"></point>
+        <point x="222" y="30"></point>
+        <point x="222" y="44"></point>
+        <point x="212" y="57"></point>
+        <point x="192" y="58"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="70" y="185"></point>
+        <point x="74" y="171"></point>
+        <point x="223" y="172"></point>
+        <point x="224" y="186"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="67" y="211"></point>
+        <point x="71" y="226"></point>
+        <point x="224" y="226"></point>
+        <point x="225" y="211"></point>
+        <point x="67" y="211"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="91" y="257"></point>
+        <point x="106" y="269"></point>
+        <point x="195" y="269"></point>
+        <point x="211" y="255"></point>
+      </polygon>
+      <line endX="70" startY="100" marked="false" color="-1" endY="87" startX="144"></line>
+      <line endX="45" startY="87" marked="false" color="-1" endY="87" startX="70"></line>
+      <line endX="26" startY="86" marked="false" color="-1" endY="97" startX="45"></line>
+      <line endX="22" startY="96" marked="false" color="-1" endY="115" startX="26"></line>
+      <line endX="25" startY="115" marked="false" color="-1" endY="130" startX="22"></line>
+      <line endX="37" startY="131" marked="false" color="-1" endY="141" startX="26"></line>
+      <line endX="55" startY="141" marked="false" color="-1" endY="144" startX="37"></line>
+      <line endX="143" startY="143" marked="false" color="-1" endY="101" startX="55"></line>
+      <line endX="227" startY="100" marked="false" color="-1" endY="138" startX="141"></line>
+      <line endX="241" startY="138" marked="false" color="-1" endY="137" startX="227"></line>
+      <line endX="249" startY="137" marked="false" color="-1" endY="129" startX="241"></line>
+      <line endX="254" startY="129" marked="false" color="-1" endY="110" startX="249"></line>
+      <line endX="248" startY="108" marked="false" color="-1" endY="97" startX="253"></line>
+      <line endX="235" startY="95" marked="false" color="-1" endY="82" startX="249"></line>
+      <line endX="144" startY="82" marked="false" color="-1" endY="100" startX="235"></line>
+    </shape>
+    <shape name="box" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="285"></point>
+        <point x="285" y="225"></point>
+        <point x="285" y="75"></point>
+        <point x="150" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="135"></point>
+        <point x="15" y="75"></point>
+        <point x="150" y="15"></point>
+        <point x="285" y="75"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="15" y="75"></point>
+        <point x="15" y="225"></point>
+        <point x="150" y="285"></point>
+        <point x="150" y="135"></point>
+      </polygon>
+      <line endX="150" startY="285" marked="false" color="255" endY="135" startX="150"></line>
+      <line endX="15" startY="135" marked="false" color="255" endY="75" startX="150"></line>
+      <line endX="285" startY="135" marked="false" color="255" endY="75" startX="150"></line>
+    </shape>
+    <shape name="bug" rotatable="true" editableColorIndex="0">
+      <circle x="96" y="182" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="110" y="127" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <circle x="110" y="75" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <line endX="80" startY="100" marked="true" color="-1920102913" endY="30" startX="150"></line>
+      <line endX="220" startY="100" marked="true" color="-1920102913" endY="30" startX="150"></line>
+    </shape>
+    <shape name="butterfly" rotatable="true" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="165"></point>
+        <point x="209" y="199"></point>
+        <point x="225" y="225"></point>
+        <point x="225" y="255"></point>
+        <point x="195" y="270"></point>
+        <point x="165" y="255"></point>
+        <point x="150" y="240"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="165"></point>
+        <point x="89" y="198"></point>
+        <point x="75" y="225"></point>
+        <point x="75" y="255"></point>
+        <point x="105" y="270"></point>
+        <point x="135" y="255"></point>
+        <point x="150" y="240"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="139" y="148"></point>
+        <point x="100" y="105"></point>
+        <point x="55" y="90"></point>
+        <point x="25" y="90"></point>
+        <point x="10" y="105"></point>
+        <point x="10" y="135"></point>
+        <point x="25" y="180"></point>
+        <point x="40" y="195"></point>
+        <point x="85" y="194"></point>
+        <point x="139" y="163"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="162" y="150"></point>
+        <point x="200" y="105"></point>
+        <point x="245" y="90"></point>
+        <point x="275" y="90"></point>
+        <point x="290" y="105"></point>
+        <point x="290" y="135"></point>
+        <point x="275" y="180"></point>
+        <point x="260" y="195"></point>
+        <point x="215" y="195"></point>
+        <point x="162" y="165"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="255"></point>
+        <point x="135" y="225"></point>
+        <point x="120" y="150"></point>
+        <point x="135" y="120"></point>
+        <point x="150" y="105"></point>
+        <point x="165" y="120"></point>
+        <point x="180" y="150"></point>
+        <point x="165" y="225"></point>
+      </polygon>
+      <circle x="135" y="90" marked="false" color="255" diameter="30" filled="true"></circle>
+      <line endX="195" startY="105" marked="false" color="255" endY="60" startX="150"></line>
+      <line endX="105" startY="105" marked="false" color="255" endY="60" startX="150"></line>
+    </shape>
+    <shape name="car" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="300" y="180"></point>
+        <point x="279" y="164"></point>
+        <point x="261" y="144"></point>
+        <point x="240" y="135"></point>
+        <point x="226" y="132"></point>
+        <point x="213" y="106"></point>
+        <point x="203" y="84"></point>
+        <point x="185" y="63"></point>
+        <point x="159" y="50"></point>
+        <point x="135" y="50"></point>
+        <point x="75" y="60"></point>
+        <point x="0" y="150"></point>
+        <point x="0" y="165"></point>
+        <point x="0" y="225"></point>
+        <point x="300" y="225"></point>
+        <point x="300" y="180"></point>
+      </polygon>
+      <circle x="180" y="180" marked="false" color="255" diameter="90" filled="true"></circle>
+      <circle x="30" y="180" marked="false" color="255" diameter="90" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="162" y="80"></point>
+        <point x="132" y="78"></point>
+        <point x="134" y="135"></point>
+        <point x="209" y="135"></point>
+        <point x="194" y="105"></point>
+        <point x="189" y="96"></point>
+        <point x="180" y="89"></point>
+      </polygon>
+      <circle x="47" y="195" marked="true" color="-1920102913" diameter="58" filled="true"></circle>
+      <circle x="195" y="195" marked="true" color="-1920102913" diameter="58" filled="true"></circle>
+    </shape>
+    <shape name="circle" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+    </shape>
+    <shape name="circle 2" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+    </shape>
+    <shape name="cow" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="200" y="193"></point>
+        <point x="197" y="249"></point>
+        <point x="179" y="249"></point>
+        <point x="177" y="196"></point>
+        <point x="166" y="187"></point>
+        <point x="140" y="189"></point>
+        <point x="93" y="191"></point>
+        <point x="78" y="179"></point>
+        <point x="72" y="211"></point>
+        <point x="49" y="209"></point>
+        <point x="48" y="181"></point>
+        <point x="37" y="149"></point>
+        <point x="25" y="120"></point>
+        <point x="25" y="89"></point>
+        <point x="45" y="72"></point>
+        <point x="103" y="84"></point>
+        <point x="179" y="75"></point>
+        <point x="198" y="76"></point>
+        <point x="252" y="64"></point>
+        <point x="272" y="81"></point>
+        <point x="293" y="103"></point>
+        <point x="285" y="121"></point>
+        <point x="255" y="121"></point>
+        <point x="242" y="118"></point>
+        <point x="224" y="167"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="73" y="210"></point>
+        <point x="86" y="251"></point>
+        <point x="62" y="249"></point>
+        <point x="48" y="208"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="25" y="114"></point>
+        <point x="16" y="195"></point>
+        <point x="9" y="204"></point>
+        <point x="23" y="213"></point>
+        <point x="25" y="200"></point>
+        <point x="39" y="123"></point>
+      </polygon>
+    </shape>
+    <shape name="cylinder" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+    </shape>
+    <shape name="dot" rotatable="false" editableColorIndex="0">
+      <circle x="90" y="90" marked="true" color="-1920102913" diameter="120" filled="true"></circle>
+    </shape>
+    <shape name="face happy" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="8" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="255"></point>
+        <point x="90" y="239"></point>
+        <point x="62" y="213"></point>
+        <point x="47" y="191"></point>
+        <point x="67" y="179"></point>
+        <point x="90" y="203"></point>
+        <point x="109" y="218"></point>
+        <point x="150" y="225"></point>
+        <point x="192" y="218"></point>
+        <point x="210" y="203"></point>
+        <point x="227" y="181"></point>
+        <point x="251" y="194"></point>
+        <point x="236" y="217"></point>
+        <point x="212" y="240"></point>
+      </polygon>
+    </shape>
+    <shape name="face neutral" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="7" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <rectangle endX="240" startY="195" marked="false" color="255" endY="225" startX="60" filled="true"></rectangle>
+    </shape>
+    <shape name="face sad" rotatable="false" editableColorIndex="0">
+      <circle x="8" y="8" marked="true" color="-1920102913" diameter="285" filled="true"></circle>
+      <circle x="60" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <circle x="180" y="75" marked="false" color="255" diameter="60" filled="true"></circle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="150" y="168"></point>
+        <point x="90" y="184"></point>
+        <point x="62" y="210"></point>
+        <point x="47" y="232"></point>
+        <point x="67" y="244"></point>
+        <point x="90" y="220"></point>
+        <point x="109" y="205"></point>
+        <point x="150" y="198"></point>
+        <point x="192" y="205"></point>
+        <point x="210" y="220"></point>
+        <point x="227" y="242"></point>
+        <point x="251" y="229"></point>
+        <point x="236" y="206"></point>
+        <point x="212" y="183"></point>
+      </polygon>
+    </shape>
+    <shape name="fish" rotatable="false" editableColorIndex="0">
+      <polygon color="-1" filled="true" marked="false">
+        <point x="44" y="131"></point>
+        <point x="21" y="87"></point>
+        <point x="15" y="86"></point>
+        <point x="0" y="120"></point>
+        <point x="15" y="150"></point>
+        <point x="0" y="180"></point>
+        <point x="13" y="214"></point>
+        <point x="20" y="212"></point>
+        <point x="45" y="166"></point>
+      </polygon>
+      <polygon color="-1" filled="true" marked="false">
+        <point x="135" y="195"></point>
+        <point x="119" y="235"></point>
+        <point x="95" y="218"></point>
+        <point x="76" y="210"></point>
+        <point x="46" y="204"></point>
+        <point x="60" y="165"></point>
+      </polygon>
+      <polygon color="-1" filled="true" marked="false">
+        <point x="75" y="45"></point>
+        <point x="83" y="77"></point>
+        <point x="71" y="103"></point>
+        <point x="86" y="114"></point>
+        <point x="166" y="78"></point>
+        <point x="135" y="60"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="30" y="136"></point>
+        <point x="151" y="77"></point>
+        <point x="226" y="81"></point>
+        <point x="280" y="119"></point>
+        <point x="292" y="146"></point>
+        <point x="292" y="160"></point>
+        <point x="287" y="170"></point>
+        <point x="270" y="195"></point>
+        <point x="195" y="210"></point>
+        <point x="151" y="212"></point>
+        <point x="30" y="166"></point>
+      </polygon>
+      <circle x="215" y="106" marked="false" color="255" diameter="30" filled="true"></circle>
+    </shape>
+    <shape name="flag" rotatable="false" editableColorIndex="0">
+      <rectangle endX="75" startY="15" marked="true" color="-1920102913" endY="300" startX="60" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="90" y="150"></point>
+        <point x="270" y="90"></point>
+        <point x="90" y="30"></point>
+      </polygon>
+      <line endX="90" startY="135" marked="true" color="-1920102913" endY="135" startX="75"></line>
+      <line endX="90" startY="45" marked="true" color="-1920102913" endY="45" startX="75"></line>
+    </shape>
+    <shape name="flower" rotatable="false" editableColorIndex="0">
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="135" y="120"></point>
+        <point x="165" y="165"></point>
+        <point x="180" y="210"></point>
+        <point x="180" y="240"></point>
+        <point x="150" y="300"></point>
+        <point x="165" y="300"></point>
+        <point x="195" y="240"></point>
+        <point x="195" y="195"></point>
+        <point x="165" y="135"></point>
+      </polygon>
+      <circle x="85" y="132" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="130" y="147" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="192" y="85" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="85" y="40" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="177" y="40" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="177" y="132" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="70" y="85" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="130" y="25" marked="true" color="-1920102913" diameter="38" filled="true"></circle>
+      <circle x="96" y="51" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="113" y="68" marked="false" color="255" diameter="74" filled="true"></circle>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="189" y="233"></point>
+        <point x="219" y="188"></point>
+        <point x="249" y="173"></point>
+        <point x="279" y="188"></point>
+        <point x="234" y="218"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="180" y="255"></point>
+        <point x="150" y="210"></point>
+        <point x="105" y="210"></point>
+        <point x="75" y="240"></point>
+        <point x="135" y="240"></point>
+      </polygon>
+    </shape>
+    <shape name="house" rotatable="false" editableColorIndex="0">
+      <rectangle endX="255" startY="120" marked="true" color="-1920102913" endY="285" startX="45" filled="true"></rectangle>
+      <rectangle endX="180" startY="210" marked="false" color="255" endY="285" startX="120" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="15" y="120"></point>
+        <point x="150" y="15"></point>
+        <point x="285" y="120"></point>
+      </polygon>
+      <line endX="270" startY="120" marked="false" color="255" endY="120" startX="30"></line>
+    </shape>
+    <shape name="leaf" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="210"></point>
+        <point x="135" y="195"></point>
+        <point x="120" y="210"></point>
+        <point x="60" y="210"></point>
+        <point x="30" y="195"></point>
+        <point x="60" y="180"></point>
+        <point x="60" y="165"></point>
+        <point x="15" y="135"></point>
+        <point x="30" y="120"></point>
+        <point x="15" y="105"></point>
+        <point x="40" y="104"></point>
+        <point x="45" y="90"></point>
+        <point x="60" y="90"></point>
+        <point x="90" y="105"></point>
+        <point x="105" y="120"></point>
+        <point x="120" y="120"></point>
+        <point x="105" y="60"></point>
+        <point x="120" y="60"></point>
+        <point x="135" y="30"></point>
+        <point x="150" y="15"></point>
+        <point x="165" y="30"></point>
+        <point x="180" y="60"></point>
+        <point x="195" y="60"></point>
+        <point x="180" y="120"></point>
+        <point x="195" y="120"></point>
+        <point x="210" y="105"></point>
+        <point x="240" y="90"></point>
+        <point x="255" y="90"></point>
+        <point x="263" y="104"></point>
+        <point x="285" y="105"></point>
+        <point x="270" y="120"></point>
+        <point x="285" y="135"></point>
+        <point x="240" y="165"></point>
+        <point x="240" y="180"></point>
+        <point x="270" y="195"></point>
+        <point x="240" y="210"></point>
+        <point x="180" y="210"></point>
+        <point x="165" y="195"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="195"></point>
+        <point x="135" y="240"></point>
+        <point x="120" y="255"></point>
+        <point x="105" y="255"></point>
+        <point x="105" y="285"></point>
+        <point x="135" y="285"></point>
+        <point x="165" y="240"></point>
+        <point x="165" y="195"></point>
+      </polygon>
+    </shape>
+    <shape name="line" rotatable="true" editableColorIndex="0">
+      <line endX="150" startY="0" marked="true" color="-1920102913" endY="300" startX="150"></line>
+    </shape>
+    <shape name="line half" rotatable="true" editableColorIndex="0">
+      <line endX="150" startY="0" marked="true" color="-1920102913" endY="150" startX="150"></line>
+    </shape>
+    <shape name="pentagon" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="15"></point>
+        <point x="15" y="120"></point>
+        <point x="60" y="285"></point>
+        <point x="240" y="285"></point>
+        <point x="285" y="120"></point>
+      </polygon>
+    </shape>
+    <shape name="person" rotatable="false" editableColorIndex="0">
+      <circle x="110" y="5" marked="true" color="-1920102913" diameter="80" filled="true"></circle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="105" y="90"></point>
+        <point x="120" y="195"></point>
+        <point x="90" y="285"></point>
+        <point x="105" y="300"></point>
+        <point x="135" y="300"></point>
+        <point x="150" y="225"></point>
+        <point x="165" y="300"></point>
+        <point x="195" y="300"></point>
+        <point x="210" y="285"></point>
+        <point x="180" y="195"></point>
+        <point x="195" y="90"></point>
+      </polygon>
+      <rectangle endX="172" startY="79" marked="true" color="-1920102913" endY="94" startX="127" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="195" y="90"></point>
+        <point x="240" y="150"></point>
+        <point x="225" y="180"></point>
+        <point x="165" y="105"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="105" y="90"></point>
+        <point x="60" y="150"></point>
+        <point x="75" y="180"></point>
+        <point x="135" y="105"></point>
+      </polygon>
+    </shape>
+    <shape name="plant" rotatable="false" editableColorIndex="0">
+      <rectangle endX="165" startY="90" marked="true" color="-1920102913" endY="300" startX="135" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="255"></point>
+        <point x="90" y="210"></point>
+        <point x="45" y="195"></point>
+        <point x="75" y="255"></point>
+        <point x="135" y="285"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="255"></point>
+        <point x="210" y="210"></point>
+        <point x="255" y="195"></point>
+        <point x="225" y="255"></point>
+        <point x="165" y="285"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="180"></point>
+        <point x="90" y="135"></point>
+        <point x="45" y="120"></point>
+        <point x="75" y="180"></point>
+        <point x="135" y="210"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="180"></point>
+        <point x="165" y="210"></point>
+        <point x="225" y="180"></point>
+        <point x="255" y="120"></point>
+        <point x="210" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="105"></point>
+        <point x="90" y="60"></point>
+        <point x="45" y="45"></point>
+        <point x="75" y="105"></point>
+        <point x="135" y="135"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="165" y="105"></point>
+        <point x="165" y="135"></point>
+        <point x="225" y="105"></point>
+        <point x="255" y="45"></point>
+        <point x="210" y="60"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="135" y="90"></point>
+        <point x="120" y="45"></point>
+        <point x="150" y="15"></point>
+        <point x="180" y="45"></point>
+        <point x="165" y="90"></point>
+      </polygon>
+    </shape>
+    <shape name="sheep" rotatable="false" editableColorIndex="15">
+      <circle x="203" y="65" marked="true" color="-1" diameter="88" filled="true"></circle>
+      <circle x="70" y="65" marked="true" color="-1" diameter="162" filled="true"></circle>
+      <circle x="150" y="105" marked="true" color="-1" diameter="120" filled="true"></circle>
+      <polygon color="-1920102913" filled="true" marked="false">
+        <point x="218" y="120"></point>
+        <point x="240" y="165"></point>
+        <point x="255" y="165"></point>
+        <point x="278" y="120"></point>
+      </polygon>
+      <circle x="214" y="72" marked="false" color="-1920102913" diameter="67" filled="true"></circle>
+      <rectangle endX="179" startY="223" marked="true" color="-1" endY="298" startX="164" filled="true"></rectangle>
+      <polygon color="-1" filled="true" marked="true">
+        <point x="45" y="285"></point>
+        <point x="30" y="285"></point>
+        <point x="30" y="240"></point>
+        <point x="15" y="195"></point>
+        <point x="45" y="210"></point>
+      </polygon>
+      <circle x="3" y="83" marked="true" color="-1" diameter="150" filled="true"></circle>
+      <rectangle endX="80" startY="221" marked="true" color="-1" endY="296" startX="65" filled="true"></rectangle>
+      <polygon color="-1" filled="true" marked="true">
+        <point x="195" y="285"></point>
+        <point x="210" y="285"></point>
+        <point x="210" y="240"></point>
+        <point x="240" y="210"></point>
+        <point x="195" y="210"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="false">
+        <point x="276" y="85"></point>
+        <point x="285" y="105"></point>
+        <point x="302" y="99"></point>
+        <point x="294" y="83"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="false">
+        <point x="219" y="85"></point>
+        <point x="210" y="105"></point>
+        <point x="193" y="99"></point>
+        <point x="201" y="83"></point>
+      </polygon>
+    </shape>
+    <shape name="square" rotatable="false" editableColorIndex="0">
+      <rectangle endX="270" startY="30" marked="true" color="-1920102913" endY="270" startX="30" filled="true"></rectangle>
+    </shape>
+    <shape name="square 2" rotatable="false" editableColorIndex="0">
+      <rectangle endX="270" startY="30" marked="true" color="-1920102913" endY="270" startX="30" filled="true"></rectangle>
+      <rectangle endX="240" startY="60" marked="false" color="255" endY="240" startX="60" filled="true"></rectangle>
+    </shape>
+    <shape name="star" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="151" y="1"></point>
+        <point x="185" y="108"></point>
+        <point x="298" y="108"></point>
+        <point x="207" y="175"></point>
+        <point x="242" y="282"></point>
+        <point x="151" y="216"></point>
+        <point x="59" y="282"></point>
+        <point x="94" y="175"></point>
+        <point x="3" y="108"></point>
+        <point x="116" y="108"></point>
+      </polygon>
+    </shape>
+    <shape name="target" rotatable="false" editableColorIndex="0">
+      <circle x="0" y="0" marked="true" color="-1920102913" diameter="300" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+      <circle x="60" y="60" marked="true" color="-1920102913" diameter="180" filled="true"></circle>
+      <circle x="90" y="90" marked="false" color="255" diameter="120" filled="true"></circle>
+      <circle x="120" y="120" marked="true" color="-1920102913" diameter="60" filled="true"></circle>
+    </shape>
+    <shape name="tree" rotatable="false" editableColorIndex="0">
+      <circle x="118" y="3" marked="true" color="-1920102913" diameter="94" filled="true"></circle>
+      <rectangle endX="180" startY="195" marked="false" color="-1653716737" endY="300" startX="120" filled="true"></rectangle>
+      <circle x="65" y="21" marked="true" color="-1920102913" diameter="108" filled="true"></circle>
+      <circle x="116" y="41" marked="true" color="-1920102913" diameter="127" filled="true"></circle>
+      <circle x="45" y="90" marked="true" color="-1920102913" diameter="120" filled="true"></circle>
+      <circle x="104" y="74" marked="true" color="-1920102913" diameter="152" filled="true"></circle>
+    </shape>
+    <shape name="triangle" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="30"></point>
+        <point x="15" y="255"></point>
+        <point x="285" y="255"></point>
+      </polygon>
+    </shape>
+    <shape name="triangle 2" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="150" y="30"></point>
+        <point x="15" y="255"></point>
+        <point x="285" y="255"></point>
+      </polygon>
+      <polygon color="255" filled="true" marked="false">
+        <point x="151" y="99"></point>
+        <point x="225" y="223"></point>
+        <point x="75" y="224"></point>
+      </polygon>
+    </shape>
+    <shape name="truck" rotatable="false" editableColorIndex="0">
+      <rectangle endX="195" startY="45" marked="true" color="-1920102913" endY="187" startX="4" filled="true"></rectangle>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="296" y="193"></point>
+        <point x="296" y="150"></point>
+        <point x="259" y="134"></point>
+        <point x="244" y="104"></point>
+        <point x="208" y="104"></point>
+        <point x="207" y="194"></point>
+      </polygon>
+      <rectangle endX="195" startY="60" marked="false" color="-1" endY="105" startX="195" filled="true"></rectangle>
+      <polygon color="255" filled="true" marked="false">
+        <point x="238" y="112"></point>
+        <point x="252" y="141"></point>
+        <point x="219" y="141"></point>
+        <point x="218" y="112"></point>
+      </polygon>
+      <circle x="234" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <rectangle endX="214" startY="185" marked="true" color="-1920102913" endY="194" startX="181" filled="true"></rectangle>
+      <circle x="144" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <circle x="24" y="174" marked="false" color="255" diameter="42" filled="true"></circle>
+      <circle x="24" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+      <circle x="144" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+      <circle x="234" y="174" marked="true" color="-1920102913" diameter="42" filled="false"></circle>
+    </shape>
+    <shape name="turtle" rotatable="true" editableColorIndex="0">
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="215" y="204"></point>
+        <point x="240" y="233"></point>
+        <point x="246" y="254"></point>
+        <point x="228" y="266"></point>
+        <point x="215" y="252"></point>
+        <point x="193" y="210"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="195" y="90"></point>
+        <point x="225" y="75"></point>
+        <point x="245" y="75"></point>
+        <point x="260" y="89"></point>
+        <point x="269" y="108"></point>
+        <point x="261" y="124"></point>
+        <point x="240" y="105"></point>
+        <point x="225" y="105"></point>
+        <point x="210" y="105"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="105" y="90"></point>
+        <point x="75" y="75"></point>
+        <point x="55" y="75"></point>
+        <point x="40" y="89"></point>
+        <point x="31" y="108"></point>
+        <point x="39" y="124"></point>
+        <point x="60" y="105"></point>
+        <point x="75" y="105"></point>
+        <point x="90" y="105"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="132" y="85"></point>
+        <point x="134" y="64"></point>
+        <point x="107" y="51"></point>
+        <point x="108" y="17"></point>
+        <point x="150" y="2"></point>
+        <point x="192" y="18"></point>
+        <point x="192" y="52"></point>
+        <point x="169" y="65"></point>
+        <point x="172" y="87"></point>
+      </polygon>
+      <polygon color="1504722175" filled="true" marked="false">
+        <point x="85" y="204"></point>
+        <point x="60" y="233"></point>
+        <point x="54" y="254"></point>
+        <point x="72" y="266"></point>
+        <point x="85" y="252"></point>
+        <point x="107" y="210"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="119" y="75"></point>
+        <point x="179" y="75"></point>
+        <point x="209" y="101"></point>
+        <point x="224" y="135"></point>
+        <point x="220" y="225"></point>
+        <point x="175" y="261"></point>
+        <point x="128" y="261"></point>
+        <point x="81" y="224"></point>
+        <point x="74" y="135"></point>
+        <point x="88" y="99"></point>
+      </polygon>
+    </shape>
+    <shape name="wheel" rotatable="false" editableColorIndex="0">
+      <circle x="3" y="3" marked="true" color="-1920102913" diameter="294" filled="true"></circle>
+      <circle x="30" y="30" marked="false" color="255" diameter="240" filled="true"></circle>
+      <line endX="150" startY="285" marked="true" color="-1920102913" endY="15" startX="150"></line>
+      <line endX="285" startY="150" marked="true" color="-1920102913" endY="150" startX="15"></line>
+      <circle x="120" y="120" marked="true" color="-1920102913" diameter="60" filled="true"></circle>
+      <line endX="79" startY="40" marked="true" color="-1920102913" endY="269" startX="216"></line>
+      <line endX="269" startY="84" marked="true" color="-1920102913" endY="221" startX="40"></line>
+      <line endX="269" startY="216" marked="true" color="-1920102913" endY="79" startX="40"></line>
+      <line endX="221" startY="40" marked="true" color="-1920102913" endY="269" startX="84"></line>
+    </shape>
+    <shape name="wolf" rotatable="false" editableColorIndex="0">
+      <polygon color="255" filled="true" marked="false">
+        <point x="253" y="133"></point>
+        <point x="245" y="131"></point>
+        <point x="245" y="133"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="2" y="194"></point>
+        <point x="13" y="197"></point>
+        <point x="30" y="191"></point>
+        <point x="38" y="193"></point>
+        <point x="38" y="205"></point>
+        <point x="20" y="226"></point>
+        <point x="20" y="257"></point>
+        <point x="27" y="265"></point>
+        <point x="38" y="266"></point>
+        <point x="40" y="260"></point>
+        <point x="31" y="253"></point>
+        <point x="31" y="230"></point>
+        <point x="60" y="206"></point>
+        <point x="68" y="198"></point>
+        <point x="75" y="209"></point>
+        <point x="66" y="228"></point>
+        <point x="65" y="243"></point>
+        <point x="82" y="261"></point>
+        <point x="84" y="268"></point>
+        <point x="100" y="267"></point>
+        <point x="103" y="261"></point>
+        <point x="77" y="239"></point>
+        <point x="79" y="231"></point>
+        <point x="100" y="207"></point>
+        <point x="98" y="196"></point>
+        <point x="119" y="201"></point>
+        <point x="143" y="202"></point>
+        <point x="160" y="195"></point>
+        <point x="166" y="210"></point>
+        <point x="172" y="213"></point>
+        <point x="173" y="238"></point>
+        <point x="167" y="251"></point>
+        <point x="160" y="248"></point>
+        <point x="154" y="265"></point>
+        <point x="169" y="264"></point>
+        <point x="178" y="247"></point>
+        <point x="186" y="240"></point>
+        <point x="198" y="260"></point>
+        <point x="200" y="271"></point>
+        <point x="217" y="271"></point>
+        <point x="219" y="262"></point>
+        <point x="207" y="258"></point>
+        <point x="195" y="230"></point>
+        <point x="192" y="198"></point>
+        <point x="210" y="184"></point>
+        <point x="227" y="164"></point>
+        <point x="242" y="144"></point>
+        <point x="259" y="145"></point>
+        <point x="284" y="151"></point>
+        <point x="277" y="141"></point>
+        <point x="293" y="140"></point>
+        <point x="299" y="134"></point>
+        <point x="297" y="127"></point>
+        <point x="273" y="119"></point>
+        <point x="270" y="105"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="-1" y="195"></point>
+        <point x="14" y="180"></point>
+        <point x="36" y="166"></point>
+        <point x="40" y="153"></point>
+        <point x="53" y="140"></point>
+        <point x="82" y="131"></point>
+        <point x="134" y="133"></point>
+        <point x="159" y="126"></point>
+        <point x="188" y="115"></point>
+        <point x="227" y="108"></point>
+        <point x="236" y="102"></point>
+        <point x="238" y="98"></point>
+        <point x="268" y="86"></point>
+        <point x="269" y="92"></point>
+        <point x="281" y="87"></point>
+        <point x="269" y="103"></point>
+        <point x="269" y="113"></point>
+      </polygon>
+    </shape>
+    <shape name="x" rotatable="false" editableColorIndex="0">
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="270" y="75"></point>
+        <point x="225" y="30"></point>
+        <point x="30" y="225"></point>
+        <point x="75" y="270"></point>
+      </polygon>
+      <polygon color="-1920102913" filled="true" marked="true">
+        <point x="30" y="75"></point>
+        <point x="75" y="30"></point>
+        <point x="270" y="225"></point>
+        <point x="225" y="270"></point>
+      </polygon>
+    </shape>
+  </turtleShapes>
+  <linkShapes>
+    <shape name="default" curviness="0.0">
+      <lines>
+        <line x="-0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+        <line x="0.0" visible="true">
+          <dash value="1.0"></dash>
+          <dash value="0.0"></dash>
+        </line>
+        <line x="0.2" visible="false">
+          <dash value="0.0"></dash>
+          <dash value="1.0"></dash>
+        </line>
+      </lines>
+      <indicator>
+        <shape name="link direction" rotatable="true" editableColorIndex="0">
+          <line endX="90" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+          <line endX="210" startY="150" marked="true" color="-1920102913" endY="180" startX="150"></line>
+        </shape>
+      </indicator>
+    </shape>
+  </linkShapes>
+  <previewCommands>setup repeat 75 [ go ]</previewCommands>
+</model>
